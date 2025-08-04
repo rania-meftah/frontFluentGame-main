@@ -10,6 +10,7 @@ import 'package:my_flutter_app/blocs/language/language_bloc.dart';
 import 'package:my_flutter_app/services/language_service.dart';
 import 'package:my_flutter_app/views/select_language_page.dart';
 import '../constants.dart';
+import 'package:my_flutter_app/widgets/build_avatar.dart'; // ou le chemin correct
 
 class AvatarSelectionPage extends StatefulWidget {
   final String childId;
@@ -52,7 +53,9 @@ class _AvatarSelectionPageState extends State<AvatarSelectionPage> {
     print('🧩 Token payload: $payload');
 
     if (payload['type'] != 'parent') {
-      print('❌ Accès refusé : seul un parent peut modifier l’avatar d’un enfant');
+      print(
+        '❌ Accès refusé : seul un parent peut modifier l’avatar d’un enfant',
+      );
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -72,31 +75,44 @@ class _AvatarSelectionPageState extends State<AvatarSelectionPage> {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
         },
-        body: jsonEncode({'avatar': avatarName, 'isFirstLogin': false}),
+        body: jsonEncode({
+          'avatar': '/uploads/avatars/$avatarName', // ✅ Correction ici
+          'isFirstLogin': false,
+        }),
       );
 
       if (response.statusCode == 200) {
         print('✅ Avatar mis à jour avec succès');
+
+        // ✅ Sauvegarder l'avatar localement avec chemin complet
+        await storage.write(
+          key: 'child_avatar',
+          value: '/uploads/avatars/$avatarName',
+        );
+
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("✅ Avatar mis à jour")),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text("✅ Avatar mis à jour")));
         }
       } else if (response.statusCode == 403) {
         print('❌ Accès refusé : ${response.body}');
         if (context.mounted) {
           showDialog(
             context: context,
-            builder: (_) => AlertDialog(
-              title: const Text("Accès interdit"),
-              content: const Text("Vous ne pouvez pas modifier cet avatar."),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text("OK"),
+            builder:
+                (_) => AlertDialog(
+                  title: const Text("Accès interdit"),
+                  content: const Text(
+                    "Vous ne pouvez pas modifier cet avatar.",
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text("OK"),
+                    ),
+                  ],
                 ),
-              ],
-            ),
           );
         }
       } else {
@@ -137,12 +153,13 @@ class _AvatarSelectionPageState extends State<AvatarSelectionPage> {
                   Expanded(
                     child: GridView.builder(
                       itemCount: avatarNames.length,
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        crossAxisSpacing: 10,
-                        mainAxisSpacing: 10,
-                        childAspectRatio: 1,
-                      ),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 3,
+                            crossAxisSpacing: 10,
+                            mainAxisSpacing: 10,
+                            childAspectRatio: 1,
+                          ),
                       itemBuilder: (context, index) {
                         return GestureDetector(
                           onTap: () {
@@ -153,20 +170,15 @@ class _AvatarSelectionPageState extends State<AvatarSelectionPage> {
                           child: Container(
                             decoration: BoxDecoration(
                               border: Border.all(
-                                color: selectedAvatarIndex == index
-                                    ? const Color(0xFFF09935)
-                                    : Colors.transparent,
+                                color:
+                                    selectedAvatarIndex == index
+                                        ? const Color(0xFFF09935)
+                                        : Colors.transparent,
                                 width: 3,
                               ),
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.asset(
-                                'assets/avatars/${avatarNames[index]}',
-                                fit: BoxFit.cover,
-                              ),
-                            ),
+                            child: buildAvatar(avatarNames[index], size: 90),
                           ),
                         );
                       },
@@ -182,18 +194,25 @@ class _AvatarSelectionPageState extends State<AvatarSelectionPage> {
                       ),
                       onPressed: () async {
                         if (selectedAvatarIndex != null) {
-                          final selectedAvatar = avatarNames[selectedAvatarIndex!];
+                          final selectedAvatar =
+                              avatarNames[selectedAvatarIndex!];
                           await updateAvatar(selectedAvatar);
 
-                          if (!mounted) return; // ✅ protection ajoutée ici
+                          if (!mounted) return;
 
                           Navigator.pushReplacement(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => BlocProvider(
-                                create: (_) => LanguageBloc(service: LanguageService()),
-                                child: SelectLanguagePage(childId: widget.childId),
-                              ),
+                              builder:
+                                  (_) => BlocProvider(
+                                    create:
+                                        (_) => LanguageBloc(
+                                          service: LanguageService(),
+                                        ),
+                                    child: SelectLanguagePage(
+                                      childId: widget.childId,
+                                    ),
+                                  ),
                             ),
                           );
                         } else {

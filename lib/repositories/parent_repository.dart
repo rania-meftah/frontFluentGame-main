@@ -1,19 +1,20 @@
+import 'package:my_flutter_app/constants.dart';
 import 'package:my_flutter_app/models/child_model.dart';
 import 'package:my_flutter_app/models/user_model.dart';
 import 'package:my_flutter_app/services/api_service.dart';
 
 class ParentRepository {
-  Future<UserModel> getParentProfile(String parentId, String token) async {
+  Future<ParentModel> getParentProfile(String parentId, String token) async {
     final json = await ApiService.getParentProfile(parentId, token);
-    return UserModel.fromJson(json);
+    return ParentModel.fromJson(json);
   }
 
-  Future<List<ChildModel>> getChildren(String parentId, String token) async {
-    final list = await ApiService.getParentChildren(parentId, token);
+  Future<List<ChildModel>> getChildren(String token) async {
+    final list = await ApiService.getParentChildren(token);
     return list.map((e) => ChildModel.fromJson(e)).toList();
   }
 
-  Future<UserModel> updateParentProfile({
+  Future<ParentModel> updateParentProfile({
     required String parentId,
     required String token,
     required String name,
@@ -25,8 +26,8 @@ class ParentRepository {
       token: token,
       name: name,
       email: email,
-    telephone: phone, 
+      phone: phone,
     );
-    return UserModel.fromJson(json);
+    return ParentModel.fromJson(json);
   }
 }

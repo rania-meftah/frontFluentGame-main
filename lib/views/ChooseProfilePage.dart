@@ -6,6 +6,7 @@ import 'package:my_flutter_app/blocs/children/children_bloc.dart';
 import 'package:my_flutter_app/blocs/children/children_event.dart';
 import 'package:my_flutter_app/blocs/children/children_state.dart';
 import 'package:my_flutter_app/repositories/children_repository.dart';
+import 'package:my_flutter_app/widgets/build_avatar.dart'; // ou le chemin correct
 import '../constants.dart';
 
 class ChooseProfilePage extends StatefulWidget {
@@ -47,49 +48,116 @@ class _ChooseProfilePageState extends State<ChooseProfilePage>
     }
   }
 
-Future<void> switchToChild(String childId) async {
-  String? childToken = await storage.read(key: 'child_token_$childId');
-  if (childToken == null) {
-    // Appel au repository pour login
-    final repo = ChildrenRepository();
-    childToken = await repo.childLogin(childId: childId);
+  Future<void> switchToChild(String childId) async {
+    String? childToken = await storage.read(key: 'child_token_$childId');
     if (childToken == null) {
-      throw Exception("❌ Impossible de se connecter à ce profil enfant.");
+      // Appel au repository pour login
+      final repo = ChildrenRepository();
+      childToken = await repo.childLogin(childId: childId);
+      if (childToken == null) {
+        throw Exception("❌ Impossible de se connecter à ce profil enfant.");
+      }
+      await storage.write(key: 'child_token_$childId', value: childToken);
     }
-    await storage.write(key: 'child_token_$childId', value: childToken);
+    await storage.write(key: 'child_token', value: childToken);
+    await storage.write(key: 'active_child_id', value: childId);
+    print("✅ Token enfant activé pour $childId");
   }
-  await storage.write(key: 'child_token', value: childToken);
-  await storage.write(key: 'active_child_id', value: childId);
-  print("✅ Token enfant activé pour $childId");
-}
 
-  Future<void> _confirmAndDeleteChild(String childId) async {
-    final confirmed = await showDialog<bool>(
+  Future<void> _askDeletePasswordAndConfirm(String childId) async {
+    final controller = TextEditingController();
+    bool obscure = true;
+    bool isLoading = false;
+
+    await showDialog(
       context: context,
-      builder:
-          (context) => AlertDialog(
-            title: const Text("Supprimer le profil ?"),
-            content: const Text(
-              "Êtes-vous sûr de vouloir supprimer ce profil ?",
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text("Non"),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text("Oui"),
-              ),
-            ],
-          ),
-    );
+      builder: (context) {
+        return StatefulBuilder(
+          builder:
+              (context, setState) => AlertDialog(
+                title: const Text(
+                  "Are you sure you want to delete this profile?",
+                ),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text("This action cannot be undone."),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: controller,
+                      obscureText: obscure,
+                      decoration: InputDecoration(
+                        labelText: "Parent password",
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscure ? Icons.visibility_off : Icons.visibility,
+                          ),
+                          onPressed: () {
+                            setState(() => obscure = !obscure);
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: isLoading ? null : () => Navigator.pop(context),
+                    child: const Text("Cancel"),
+                  ),
+                  TextButton(
+                    onPressed:
+                        isLoading
+                            ? null
+                            : () async {
+                              final password = controller.text.trim();
+                              if (password.isEmpty) return;
 
-    if (confirmed == true) {
-      context.read<ChildrenBloc>().add(
-        DeleteChildEvent(childId, parentId!, token!),
-      );
-    }
+                              setState(() => isLoading = true);
+
+                              try {
+                                await ChildrenRepository()
+                                    .deleteChildWithPassword(
+                                      childId: childId,
+                                      password: password,
+                                      token: token!,
+                                    );
+
+                                if (!mounted) return;
+                                context.read<ChildrenBloc>().add(
+                                  LoadChildren(parentId!, token!),
+                                );
+
+                                Navigator.pop(context); // Fermer la popup
+
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      "✅ Child deleted successfully",
+                                    ),
+                                  ),
+                                );
+                              } catch (e) {
+                                setState(() => isLoading = false);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text("❌ Error: $e")),
+                                );
+                              }
+                            },
+                    child:
+                        isLoading
+                            ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                            : const Text("Delete"),
+                  ),
+                ],
+              ),
+        );
+      },
+    );
   }
 
   @override
@@ -222,29 +290,7 @@ Future<void> switchToChild(String childId) async {
                                   },
                                   child: Column(
                                     children: [
-                                      CircleAvatar(
-                                        backgroundColor: const Color.fromARGB(
-                                          255,
-                                          255,
-                                          174,
-                                          99,
-                                        ),
-                                        radius: 40,
-                                        backgroundImage:
-                                            child.avatar != null
-                                                ? NetworkImage(
-                                                  '$baseUrl${child.avatar!}',
-                                                )
-                                                : null,
-                                        child:
-                                            child.avatar == null
-                                                ? const Icon(
-                                                  Icons.person,
-                                                  size: 40,
-                                                  color: Colors.white,
-                                                )
-                                                : null,
-                                      ),
+                                      buildAvatar(child.avatar ?? '', size: 80),
                                       const SizedBox(height: 12),
                                       Text(
                                         child.name,
@@ -260,7 +306,10 @@ Future<void> switchToChild(String childId) async {
                                 ),
                                 const SizedBox(height: 10),
                                 GestureDetector(
-                                  onTap: () => _confirmAndDeleteChild(child.id),
+                                  onTap:
+                                      () => _askDeletePasswordAndConfirm(
+                                        child.id,
+                                      ),
                                   child: AnimatedScale(
                                     duration: const Duration(milliseconds: 150),
                                     scale: 1.0,

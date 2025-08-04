@@ -14,10 +14,9 @@ class ParentBloc extends Bloc<ParentEvent, ParentState> {
           event.parentId,
           event.token,
         );
-        final children = await repository.getChildren(
-          event.parentId,
-          event.token,
-        );
+
+        final children = await repository.getChildren(event.token);
+
         emit(ParentLoaded(parent, children));
       } catch (e) {
         emit(ParentError("Erreur : ${e.toString()}"));
@@ -34,10 +33,9 @@ class ParentBloc extends Bloc<ParentEvent, ParentState> {
           email: event.email,
           phone: event.phone,
         );
-        final children = await repository.getChildren(
-          event.parentId,
-          event.token,
-        );
+
+        final children = await repository.getChildren(event.token);
+
         emit(ParentLoaded(updatedParent, children));
       } catch (e) {
         emit(ParentError("Erreur lors de la mise à jour : ${e.toString()}"));

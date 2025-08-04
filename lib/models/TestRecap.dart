@@ -2,12 +2,15 @@ class TestRecap {
   final int score;
   final String level;
   final String feedback;
+  final String language; // ✅ Ajouter cette ligne
+
   final List<WordResult> wordResults;
 
   TestRecap({
     required this.score,
     required this.level,
     required this.feedback,
+    required this.language, // ✅ Ajouter cette ligne
     required this.wordResults,
   });
 
@@ -16,6 +19,8 @@ class TestRecap {
       score: json['score'],
       level: json['level'],
       feedback: json['feedback'],
+      language: json['language'] ?? "Unknown", // ✅ Ajout
+
       wordResults: List<WordResult>.from(
         (json['wordResults'] ?? []).map((w) => WordResult.fromJson(w)),
       ),

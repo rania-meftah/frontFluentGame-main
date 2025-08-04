@@ -11,8 +11,7 @@ class LessonLoaded extends LessonState {
   final int currentIndex;
   final int totalWords;
 
-  LessonLoaded(this.words, this.currentIndex)
-      : totalWords = words.length;
+  LessonLoaded(this.words, this.currentIndex) : totalWords = words.length;
 
   WordModel get currentWord => words[currentIndex];
 

@@ -23,7 +23,9 @@ class LessonBloc extends Bloc<LessonEvent, LessonState> {
         event.domainId,
         event.lessonNumber,
       );
-      emit(LessonLoaded(words, 0));
+      emit(
+        LessonLoaded(words, 0),
+      ); // ✅ totalWords sera calculé automatiquement dans le state
     } catch (e) {
       emit(LessonError("Erreur chargement : $e"));
     }
@@ -75,26 +77,24 @@ class LessonBloc extends Bloc<LessonEvent, LessonState> {
     }
   }
 
-  // ✅ MODIFIÉ : maintenant basé sur lessonId
   Future<void> _onResetScore(
     ResetLessonScore event,
     Emitter<LessonState> emit,
   ) async {
     try {
-      await repository.resetLessonScore(event.lessonId);
+      await repository.resetLessonScore(event.domainId, event.lessonNumber);
     } catch (e) {
       emit(LessonError("Erreur réinitialisation score : $e"));
     }
   }
 
-  // ✅ MODIFIÉ : utilise lessonId + les infos pour recharger
   Future<void> _onResetAndReload(
     ResetScoreAndReloadLesson event,
     Emitter<LessonState> emit,
   ) async {
     emit(LessonLoading());
     try {
-      await repository.resetLessonScore(event.lessonId);
+      await repository.resetLessonScore(event.domainId, event.lessonNumber);
       final words = await repository.fetchLessonWords(
         event.domainId,
         event.lessonNumber,

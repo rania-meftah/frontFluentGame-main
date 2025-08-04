@@ -65,8 +65,9 @@ class LessonCompletedPage extends StatelessWidget {
                               results: results,
                               lessonNumber:
                                   lessonNumber, // ici tu passes la valeur
-                              domain: domain,
-                              lessonId: lessonId, // ✅ ici aussi
+                              domain: domain, // et ici aussi
+                              lessonId: lessonId,
+                              domainId: domain,
                             ),
                       ),
                     );

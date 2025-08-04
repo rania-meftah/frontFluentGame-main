@@ -52,34 +52,40 @@ class LessonRepository {
 
     print("✅ TOKEN ENFANT ACTUEL: $token");
 
-    // 🔍 Extraction du childId depuis le JWT
+    // 🔍 Vérification et extraction de l’ID enfant depuis le JWT
     String? childId;
+
     try {
       final parts = token.split('.');
       final payload = utf8.decode(
         base64Url.decode(base64Url.normalize(parts[1])),
       );
       final payloadMap = json.decode(payload);
-      childId = payloadMap['childId'];
 
+      print("🧾 Payload JWT : $payloadMap");
+
+      childId = payloadMap['childId'];
       if (childId == null) {
         throw Exception("❌ Token invalide : childId manquant");
       }
+
       print("📤 childId extrait : $childId");
     } catch (e) {
       print("❌ Erreur décodage JWT: $e");
       throw Exception("❌ Erreur de décodage du token");
     }
 
-    // ✅ Construction du body
+    // ✅ Formater les résultats
     final results = words.map((w) => w.toResultJson()).toList();
+
     final url = Uri.parse('$baseUrl/api/lesson/finish');
     final headers = {
       'Authorization': 'Bearer $token',
       'Content-Type': 'application/json',
     };
 
-    final body = {
+    // ✅ Construire le body (pas besoin d’inclure childId)
+    final Map<String, dynamic> body = {
       "domain": domainId,
       "lessonNumber": lessonNumber,
       "wordResults": results,
@@ -89,47 +95,19 @@ class LessonRepository {
     print("📤 Envoi POST vers /lesson/finish avec body : ${jsonEncode(body)}");
 
     final client = http.Client();
-
     try {
       final response = await client.post(
         url,
         headers: headers,
+
         body: jsonEncode(body),
       );
+
       print('📥 Status code: ${response.statusCode}');
       print('📥 Body: ${response.body}');
 
       if (response.statusCode == 201) {
-        final finishData = jsonDecode(response.body);
-        final lessonId = finishData['lesson']?['id']; // ✅ ✅ correction ici
-
-        if (lessonId == null) {
-          throw Exception("❌ lessonId manquant dans la réponse");
-        }
-
-        print("✅ lessonId récupéré : $lessonId");
-
-        // 🔄 Requête GET review
-        final reviewUrl = Uri.parse(
-          '$baseUrl/api/lesson/review?lessonId=$lessonId',
-        );
-        final reviewResponse = await client.get(reviewUrl, headers: headers);
-
-        print('📥 [REVIEW] Status code: ${reviewResponse.statusCode}');
-        print('📥 [REVIEW] Body: ${reviewResponse.body}');
-
-        if (reviewResponse.statusCode == 200) {
-          final reviewData = jsonDecode(reviewResponse.body);
-          return {
-            "lesson": finishData['lesson'], // ✅ renvoie tout l'objet lesson
-            "score": finishData['score'] ?? 0, // ✅ renvoie le score
-            "review": reviewData, // ✅ renvoie la review
-          };
-        } else {
-          throw Exception(
-            "❌ Erreur lors du chargement de la review : ${reviewResponse.body}",
-          );
-        }
+        return jsonDecode(response.body);
       } else {
         throw Exception('❌ Erreur ${response.statusCode}: ${response.body}');
       }
@@ -138,7 +116,7 @@ class LessonRepository {
     }
   }
 
-  Future<void> resetLessonScore(String lessonId) async {
+  Future<void> resetLessonScore(String domainId, int lessonNumber) async {
     final token = await _storage.read(key: 'child_token');
 
     if (token == null) {
@@ -175,11 +153,12 @@ class LessonRepository {
     };
 
     final body = jsonEncode({
-      "lessonId": lessonId, // ✅ nouvelle clé attendue par le backend
+      "domain": domainId,
+      "lessonNumber": lessonNumber,
       "childId": childId,
     });
 
-    print("📤 Envoi POST /reset-lesson-score : $body");
+    print("📤 Envoi POST /reset-score : $body");
 
     final response = await http.post(url, headers: headers, body: body);
 

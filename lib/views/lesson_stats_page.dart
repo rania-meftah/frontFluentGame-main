@@ -16,8 +16,9 @@ class LessonStatsPage extends StatelessWidget {
   final int wrongWords;
   final List<Map<String, dynamic>> results;
   final int lessonNumber;
+  final String domainId;
+  final String lessonId; // ✅ Nouveau champ pour l'ID de la leçon
   final String domain;
-  final String lessonId;
 
   const LessonStatsPage({
     super.key,
@@ -27,8 +28,9 @@ class LessonStatsPage extends StatelessWidget {
     required this.wrongWords,
     required this.results,
     required this.lessonNumber,
-    required this.domain,
+    required this.domainId,
     required this.lessonId,
+    required this.domain,
   });
 
   @override
@@ -112,12 +114,13 @@ class LessonStatsPage extends StatelessWidget {
                     label: "Play Again",
                     onTap: () async {
                       try {
-                        // ✅ 1. Réinitialiser le score avec l'ID unique de la leçon
+                        // ✅ 1. Réinitialiser le score dans le backend
                         await LessonRepository().resetLessonScore(
-                          lessonId,
-                        ); // <-- CORRIGÉ
+                          domainId,
+                          lessonNumber,
+                        );
 
-                        // ✅ 2. Recharger la leçon comme avant
+                        // ✅ 2. Ouvrir la leçon avec un nouveau BLoC propre + rechargement
                         await Navigator.pushReplacement(
                           context,
                           MaterialPageRoute(
@@ -128,14 +131,14 @@ class LessonStatsPage extends StatelessWidget {
                                         LessonRepository(),
                                       )..add(
                                         ResetScoreAndReloadLesson(
-                                          lessonId, // ✅ id réel de la leçon (nécessaire pour le reset)
-                                          domain, // ✅ utilisé pour recharger les mots
+                                          domainId,
+                                          lessonId, // ✅ toujours un String ici aussi
                                           lessonNumber,
                                           'Easy',
                                         ),
                                       ),
                                   child: LessonPronunciationPage(
-                                    domainId: domain,
+                                    domainId: domainId,
                                     lessonNumber: lessonNumber,
                                     level: 'Easy',
                                   ),
@@ -143,7 +146,7 @@ class LessonStatsPage extends StatelessWidget {
                           ),
                         );
                       } catch (e) {
-                        // ❌ En cas d'erreur d’API
+                        // ❌ En cas d'erreur d'API
                         showDialog(
                           context: context,
                           builder:
@@ -173,7 +176,7 @@ class LessonStatsPage extends StatelessWidget {
                         MaterialPageRoute(
                           builder:
                               (context) => ReviewScreen(
-                                lessonId: lessonId, // ✅ maintenant correct
+                                lessonId: lessonId, // ✅ ici aussi
                               ),
                         ),
                       );

@@ -8,7 +8,7 @@ class ParentInitial extends ParentState {}
 class ParentLoading extends ParentState {}
 
 class ParentLoaded extends ParentState {
-  final UserModel parent;
+  final ParentModel parent;
   final List<ChildModel> children;
 
   ParentLoaded(this.parent, this.children);

@@ -160,13 +160,7 @@ class ReviewScreen extends StatelessWidget {
                   ),
               ],
             ),
-            trailing: Icon(
-              isCorrectList
-                  ? Icons.check_circle
-                  : Icons.replay_circle_filled_outlined,
-              color: isCorrectList ? Colors.green : Colors.red,
-              size: 28,
-            ),
+          
           ),
         );
       },

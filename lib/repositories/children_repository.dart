@@ -77,24 +77,38 @@ class ChildrenRepository {
     }
   }
 
-  // 🗑 Supprimer un enfant
-  Future<void> deleteChild(
-    String parentId,
-    String childId,
-    String token,
-  ) async {
-    final response = await http.delete(
-      Uri.parse('$baseUrl/api/children/$childId'), // ✅ corrigé
-      headers: {'Authorization': 'Bearer $token'},
-    );
+  Future<void> deleteChildWithPassword({
+    required String childId,
+    required String password,
+    required String token,
+  }) async {
+    final url = Uri.parse('$baseUrl/api/children/$childId');
 
-    if (response.statusCode != 200) {
-      throw Exception('Erreur lors de la suppression de l’enfant');
+    final request =
+        http.Request("DELETE", url)
+          ..headers.addAll({
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          })
+          ..body = jsonEncode({'password': password});
+
+    try {
+      final response = await request.send();
+      final responseBody = await response.stream.bytesToString();
+
+      if (response.statusCode != 200) {
+        final decoded = jsonDecode(responseBody);
+        final errorMessage = decoded['message'] ?? 'Erreur inconnue';
+        throw Exception('Erreur ${response.statusCode} : $errorMessage');
+      }
+
+      print("✅ Enfant supprimé avec succès.");
+    } catch (e) {
+      print("❌ Erreur lors de la suppression : $e");
+      rethrow;
     }
   }
 
-  // 🔐 Vérifier le code PIN côté backend
- 
   Future<Map<String, dynamic>> fetchActiveChildProfile() async {
     final token = await storage.read(key: 'child_token');
     if (token == null) {

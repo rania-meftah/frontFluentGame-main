@@ -1,125 +1,158 @@
 import 'package:flutter/material.dart';
+import 'package:my_flutter_app/models/TestRecap.dart';
 import 'package:my_flutter_app/models/child_model.dart';
-import 'package:my_flutter_app/repositories/test_repository.dart';
+import 'package:my_flutter_app/models/ChildRecapModel.model.dart';
+import 'package:my_flutter_app/views/LessonsOverviewPage.dart';
+import 'package:my_flutter_app/views/TestDetailsPage.dart';
+import 'package:my_flutter_app/repositories/test_repository.dart'; // ✅ ajouté
 
-class ChildRecapPage extends StatelessWidget {
+class ChildRecapPage extends StatefulWidget {
   final ChildModel child;
 
   const ChildRecapPage({super.key, required this.child});
 
   @override
+  State<ChildRecapPage> createState() => _ChildRecapPageState();
+}
+
+class _ChildRecapPageState extends State<ChildRecapPage> {
+  TestRecap? testRecap;
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTestRecap();
+  }
+
+  Future<void> _loadTestRecap() async {
+    try {
+      final recap = await TestRepository().fetchTestRecap(
+        widget.child.id!,
+      ); // ✅ corriger ici
+      setState(() {
+        testRecap = recap;
+        isLoading = false;
+      });
+    } catch (e) {
+      print("❌ Failed to load test recap: $e");
+      setState(() {
+        isLoading = false;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final scoreText = testRecap != null ? "${testRecap!.score}%" : "-";
+    final levelText = testRecap?.level ?? "-";
+
     return Scaffold(
       backgroundColor: const Color(0xFFFDF5FF),
       body: SafeArea(
-        child: FutureBuilder<Map<String, dynamic>>(
-          future: TestRepository().fetchTestRecap(child.id),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-
-            if (snapshot.hasError || !snapshot.hasData) {
-              return Center(
-                child: Text("❌ ${snapshot.error ?? 'Erreur inconnue'}"),
-              );
-            }
-
-            final data = snapshot.data!;
-            final score = data['score'] ?? 0;
-            final level = data['level'] ?? "Niveau inconnu";
-            final feedback = data['feedback'] ?? "Aucun feedback disponible";
-            final language = data['language'] ?? "Langue inconnue";
-            final wordResults = List<Map<String, dynamic>>.from(
-              data['wordResults'] ?? [],
-            );
-            wordResults.sort((a, b) => a['accuracy'].compareTo(b['accuracy']));
-            final worstWords = wordResults.take(3).toList();
-
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 🔙 Retour
-                  Row(
+        child:
+            isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      IconButton(
-                        icon: const Icon(Icons.arrow_back),
-                        onPressed: () => Navigator.pop(context),
+                      // 🔙 Back
+                      Row(
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.arrow_back),
+                            onPressed: () => Navigator.pop(context),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.insights, color: Colors.deepPurple),
+                          const SizedBox(width: 8),
+                          Text(
+                            "${widget.child.name}'s Recap",
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.insights, color: Colors.deepPurple),
-                      const SizedBox(width: 8),
-                      Text(
-                        "Récapitulatif de ${child.name}",
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                      const SizedBox(height: 16),
+
+                      // 👤 Info
+                      Center(
+                        child: Column(
+                          children: [
+                            CircleAvatar(
+                              radius: 40,
+                              backgroundImage:
+                                  widget.child.avatar != null
+                                      ? AssetImage(
+                                        "assets/avatars/${widget.child.avatar!}",
+                                      )
+                                      : null,
+                              child:
+                                  widget.child.avatar == null
+                                      ? const Icon(Icons.person, size: 36)
+                                      : null,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              "${widget.child.name} - ${widget.child.age} years old",
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+
+                      // 🧪 Test Result
+                      GestureDetector(
+                        onTap: () {
+                          if (testRecap != null) {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder:
+                                    (_) => TestDetailsPage(
+                                      recap: testRecap!,
+                                    ), // ✅ corriger ici
+                              ),
+                            );
+                          }
+                        },
+                        child: _buildSectionCard(
+                          title: "🧪 Test Result",
+                          preview: "Score: $scoreText, Level: $levelText",
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // 📚 Completed Lessons
+                      GestureDetector(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder:
+                                  (_) =>
+                                      LessonsOverviewPage(child: widget.child),
+                            ),
+                          );
+                        },
+                        child: _buildSectionCard(
+                          title: "📚 Completed Lessons",
+                          preview:
+                              "${widget.child.completedLessons.length} lesson(s) completed",
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-
-                  // 👶 Enfant
-                  Center(
-                    child: Column(
-                      children: [
-                        CircleAvatar(
-                          radius: 40,
-                          backgroundImage: child.avatar != null
-                              ? AssetImage("assets/avatars/${child.avatar!}")
-                              : null,
-                          child: child.avatar == null
-                              ? const Icon(Icons.person, size: 36)
-                              : null,
-                        ),
-                        const SizedBox(height: 8),
-                        Text("${child.name} - ${child.age} ans"),
-                        Text("Langue : $language"),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // 📊 Résumé test
-                  _buildSectionCard(
-                    title: "🧪 Résultat du test",
-                    children: [
-                      Text("• Niveau : $level"),
-                      Text("• Score : $score%"),
-                      const SizedBox(height: 8),
-                      const Text("💬 Feedback :", style: TextStyle(fontWeight: FontWeight.bold)),
-                      Text(feedback),
-                      const SizedBox(height: 12),
-                      const Text("⚠️ Mots les plus difficiles :", style: TextStyle(fontWeight: FontWeight.bold)),
-                      if (worstWords.isEmpty)
-                        const Text("✅ Aucun mot difficile détecté."),
-                      ...worstWords.map((w) => Text("• ${w['word']} (${w['accuracy']}%)")),
-                    ],
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // 📚 Leçons (placeholder)
-                  _buildSectionCard(
-                    title: "📚 Leçons récentes",
-                    children: const [
-                      Text("🔜 À venir : affichage des scores et progrès par leçon."),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
+                ),
       ),
     );
   }
 
-  Widget _buildSectionCard({required String title, required List<Widget> children}) {
+  Widget _buildSectionCard({required String title, required String preview}) {
     return Card(
       elevation: 3,
       color: Colors.white,
@@ -129,10 +162,18 @@ class ChildRecapPage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.deepPurple)),
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Colors.deepPurple,
+              ),
+            ),
             const Divider(height: 20),
-            ...children,
+            Text(preview),
+            const SizedBox(height: 8),
+            const Text("👉 View details", style: TextStyle(color: Colors.blue)),
           ],
         ),
       ),

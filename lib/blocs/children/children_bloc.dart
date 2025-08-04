@@ -53,11 +53,13 @@ class ChildrenBloc extends Bloc<ChildrenEvent, ChildrenState> {
     // 🗑 Supprimer un enfant
     on<DeleteChildEvent>((event, emit) async {
       try {
-        await repository.deleteChild(
-          event.parentId,
-          event.childId,
-          event.token,
+        await repository.deleteChildWithPassword(
+          // ✅ méthode mise à jour
+          childId: event.childId,
+          token: event.token,
+          password: event.password,
         );
+
         add(LoadChildren(event.parentId, event.token));
       } catch (e) {
         emit(ChildrenError(e.toString()));

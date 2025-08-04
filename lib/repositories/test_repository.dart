@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:my_flutter_app/models/TestRecap.dart';
+import 'package:my_flutter_app/models/child_model.dart';
 import '../models/word_model.dart';
 import '../constants.dart';
 
@@ -75,16 +77,17 @@ class TestRepository {
   }
 
   // ✅ Récupérer le récapitulatif de test pour un enfant (parent)
-  Future<Map<String, dynamic>> fetchTestRecap(String childId) async {
-    // 🔐 Lire le token parent
+  Future<TestRecap> fetchTestRecap(String childId, {String? languageId}) async {
     final token = await storage.read(key: 'parent_token');
-    if (token == null) {
-      throw Exception("❌ Token parent manquant !");
-    }
+    if (token == null) throw Exception("❌ Parent token missing!");
 
     try {
+      final uri = Uri.parse(
+        "$baseUrl/api/tests/recap/$childId${languageId != null ? '?language=$languageId' : ''}",
+      );
+
       final response = await http.get(
-        Uri.parse("$baseUrl/api/tests/recap/$childId"),
+        uri,
         headers: {
           'Authorization': 'Bearer $token',
           'Content-Type': 'application/json',
@@ -93,17 +96,18 @@ class TestRepository {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        print("📥 Récap test reçu: $data");
-        return data; // ✅ contient : name, age, avatar, score, level, feedback, wordResults
+        print("📥 Test recap received: $data");
+
+        return TestRecap.fromJson(data);
       } else {
         final error = jsonDecode(response.body);
         throw Exception(
-          "❌ Erreur chargement recap test : ${error['message'] ?? response.body}",
+          "❌ Error loading test recap: ${error['message'] ?? response.body}",
         );
       }
     } catch (e) {
-      print("🚨 Exception dans fetchTestRecap: $e");
-      throw Exception("❌ Erreur réseau ou serveur : $e");
+      print("🚨 Exception in fetchTestRecap: $e");
+      throw Exception("❌ Network/server error: $e");
     }
   }
 }

@@ -30,9 +30,10 @@ class FinishLessonEvent extends LessonEvent {
 
 /// ✅ Réinitialiser le score de la leçon (Play Again) — version modifiée
 class ResetLessonScore extends LessonEvent {
-  final String lessonId;
+  final String domainId;
+  final int lessonNumber;
 
-  ResetLessonScore(this.lessonId);
+  ResetLessonScore(this.domainId, this.lessonNumber);
 }
 
 /// ✅ Réinitialiser PUIS recharger — version modifiée

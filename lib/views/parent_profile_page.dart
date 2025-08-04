@@ -52,7 +52,7 @@ class _ParentProfilePageState extends State<ParentProfilePage> {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text("👤 Name: ${state.parent.fullName}"),
+                          Text("👤 Name: ${state.parent.name}"),
                           Text("✉️ Email: ${state.parent.email}"),
                           Text("📞 Phone: ${state.parent.phone}"),
                         ],

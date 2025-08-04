@@ -164,14 +164,16 @@ class MyApp extends StatelessWidget {
                     (_) => EditParentPage(
                       parentId: args?['parentId'],
                       token: args?['token'],
-                      parent: args?['parent'] as UserModel,
+                      parent: args?['parent'] as ParentModel,
                     ),
               );
 
             case '/child-recap':
+              final args = settings.arguments as Map<String, dynamic>;
+              final child = args['child'] as ChildModel;
+
               return MaterialPageRoute(
-                builder:
-                    (_) => ChildRecapPage(child: args?['child'] as ChildModel),
+                builder: (_) => ChildRecapPage(child: child),
               );
 
             default:

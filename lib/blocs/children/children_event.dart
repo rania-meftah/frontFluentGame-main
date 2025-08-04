@@ -21,6 +21,12 @@ class DeleteChildEvent extends ChildrenEvent {
   final String childId;
   final String parentId;
   final String token;
+  final String password; // 🆕
 
-  DeleteChildEvent(this.childId, this.parentId, this.token);
+  DeleteChildEvent({
+    required this.childId,
+    required this.parentId,
+    required this.token,
+    required this.password,
+  });
 }

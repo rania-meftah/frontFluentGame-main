@@ -1,30 +1,39 @@
-class UserModel {
-  final String fullName;
-  final String phone;
-  final String email;
-  final String password;
+import 'child_model.dart'; // Assure-toi que ce modèle existe
 
-  UserModel({
-    required this.fullName,
-    required this.phone,
+class ParentModel {
+  final String id;
+  final String name;
+  final String email;
+  final String? phone;
+  final List<ChildModel> children;
+
+  ParentModel({
+    required this.id,
+    required this.name,
     required this.email,
-    required this.password,
+    this.phone,
+    this.children = const [],
   });
 
-  Map<String, dynamic> toJson() => {
-    "name": fullName,
-    "phone": phone,
-    "email": email,
-    "password": password,
-  };
-
-  // ✅ AJOUTE CECI
-  factory UserModel.fromJson(Map<String, dynamic> json) {
-    return UserModel(
-      fullName: json['name'] ?? json['fullName'] ?? '',
-      phone: json['phone'] ?? json['phone'] ?? '',
-      email: json['email'] ?? json['email'] ?? '',
-      password: json['password'] ?? json['password'] ?? '',
+  factory ParentModel.fromJson(Map<String, dynamic> json) {
+    return ParentModel(
+      id: json['id'],
+      name: json['name'],
+      email: json['email'],
+      phone: json['phone'],
+      children:
+          (json['children'] as List<dynamic>?)
+              ?.map((c) => ChildModel.fromJson(c))
+              .toList() ??
+          [],
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'email': email,
+    'phone': phone,
+    'children': children.map((c) => c.toJson()).toList(),
+  };
 }

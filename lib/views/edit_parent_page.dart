@@ -8,7 +8,7 @@ import 'package:my_flutter_app/models/user_model.dart';
 class EditParentPage extends StatefulWidget {
   final String parentId;
   final String token;
-  final UserModel parent;
+  final ParentModel parent;
 
   const EditParentPage({
     super.key,
@@ -29,7 +29,7 @@ class _EditParentPageState extends State<EditParentPage> {
   @override
   void initState() {
     super.initState();
-    nameController = TextEditingController(text: widget.parent.fullName);
+    nameController = TextEditingController(text: widget.parent.name);
     emailController = TextEditingController(text: widget.parent.email);
     phoneController = TextEditingController(text: widget.parent.phone);
   }

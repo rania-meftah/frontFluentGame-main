@@ -11,6 +11,7 @@ import 'package:my_flutter_app/repositories/lesson_repository.dart';
 import 'package:my_flutter_app/repositories/children_repository.dart';
 import 'package:my_flutter_app/views/LessonPronunciationPage.dart';
 import 'package:my_flutter_app/views/ReadyPage.dart';
+import 'package:my_flutter_app/widgets/build_avatar.dart'; // ou le chemin correct
 
 class HomeChildPage extends StatefulWidget {
   const HomeChildPage({super.key});
@@ -91,7 +92,7 @@ class _HomeChildPageState extends State<HomeChildPage> {
                   child: LessonPronunciationPage(
                     domainId: domainId,
                     lessonNumber: 1,
-                    level: updatedLevel, 
+                    level: updatedLevel,
                   ),
                 ),
           ),
@@ -136,17 +137,7 @@ class _HomeChildPageState extends State<HomeChildPage> {
                     // 👧 HEADER
                     Row(
                       children: [
-                        CircleAvatar(
-                          radius: 28,
-                          backgroundImage:
-                              avatarImage != null
-                                  ? AssetImage('assets/avatars/$avatarImage')
-                                  : null,
-                          child:
-                              avatarImage == null
-                                  ? const Icon(Icons.person, size: 30)
-                                  : null,
-                        ),
+                        buildAvatar(avatarImage ?? '', size: 56),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(

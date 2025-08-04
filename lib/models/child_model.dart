@@ -15,28 +15,39 @@ class LanguageProgress {
 
 class CompletedLesson {
   final String lessonId;
+  final String? domainId; // ✅ ajouté
   final int? score;
   final DateTime completedAt;
+  final List<Map<String, dynamic>> wordResults;
 
   CompletedLesson({
     required this.lessonId,
+    this.domainId, // ✅ ajouté
     this.score,
     required this.completedAt,
+    this.wordResults = const [],
   });
 
   factory CompletedLesson.fromJson(Map<String, dynamic> json) {
     return CompletedLesson(
       lessonId:
           json['lesson'] is String ? json['lesson'] : json['lesson']['_id'],
+      domainId:
+          json['domain'] is String
+              ? json['domain']
+              : json['domain']?['_id'], // ✅ gère cas map
       score: json['score'],
       completedAt: DateTime.parse(json['completedAt']),
+      wordResults: List<Map<String, dynamic>>.from(json['wordResults'] ?? []),
     );
   }
 
   Map<String, dynamic> toJson() => {
     'lesson': lessonId,
+    'domain': domainId, // ✅ ajouté
     'score': score,
     'completedAt': completedAt.toIso8601String(),
+    'wordResults': wordResults,
   };
 }
 
@@ -51,6 +62,8 @@ class ChildModel {
   final String? currentLanguage;
   final String? currentDomain;
   final String? currentLevel;
+  final String? language; // ✅ Nom de la langue en clair (ex: "Français")
+  final int? score; // ✅ Score global moyen
 
   final List<CompletedLesson> completedLessons;
 
@@ -64,6 +77,8 @@ class ChildModel {
     this.currentLanguage,
     this.currentDomain,
     this.currentLevel,
+    this.language,
+    this.score,
     this.completedLessons = const [],
   });
 
@@ -85,7 +100,7 @@ class ChildModel {
     }
 
     return ChildModel(
-      id: json['_id'],
+      id: json['_id'] ?? json['id'], // ✅ gère les deux formats
       name: json['name'],
       age: json['age'] ?? 0,
       isFirstLogin: json['isFirstLogin'] ?? true,
@@ -100,6 +115,8 @@ class ChildModel {
               ? json['currentDomain']['_id']
               : json['currentDomain'],
       currentLevel: json['currentLevel'],
+      language: json['language'], // ✅ ex: "Anglais"
+      score: json['score'], // ✅ score global
       completedLessons: lessonList,
     );
   }
@@ -113,6 +130,8 @@ class ChildModel {
     'currentLanguage': currentLanguage,
     'currentDomain': currentDomain,
     'currentLevel': currentLevel,
+    'language': language,
+    'score': score,
     'completedLessons': completedLessons.map((e) => e.toJson()).toList(),
   };
 

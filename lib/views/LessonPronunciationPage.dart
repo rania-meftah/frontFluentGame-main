@@ -345,67 +345,73 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
     }
     return (score / wordResults.length).round();
   }
-void _onNext() async {
-  final bloc = context.read<LessonBloc>();
-  final state = bloc.state;
 
-  if (!mounted || !(state is LessonLoaded || state is LessonLoadedExtended)) return;
+  void _onNext() async {
+    final bloc = context.read<LessonBloc>();
+    final state = bloc.state;
 
-  final words = (state is LessonLoaded)
-      ? state.words
-      : (state as LessonLoadedExtended).words;
+    if (!mounted || !(state is LessonLoaded || state is LessonLoadedExtended))
+      return;
 
-  final currentIndex = (state is LessonLoaded)
-      ? state.currentIndex
-      : (state as LessonLoadedExtended).currentIndex;
+    final words =
+        (state is LessonLoaded)
+            ? state.words
+            : (state as LessonLoadedExtended).words;
 
-  final bool isLastWord = currentIndex + 1 >= words.length;
+    final currentIndex =
+        (state is LessonLoaded)
+            ? state.currentIndex
+            : (state as LessonLoadedExtended).currentIndex;
 
-  if (isLastWord) {
-    try {
-      final repo = LessonRepository();
-      final response = await repo.finishLesson(
-        words,
-        widget.domainId,
-        widget.lessonNumber,
-      );
+    final bool isLastWord = currentIndex + 1 >= words.length;
 
-      final String lessonId = response['lesson']['id'];
-      final int backendScore = response['score'] ?? 0;
-      final int correct = wordResults.where((w) => w['accuracy'] >= 80).length;
-      final int wrong = wordResults.where((w) => w['accuracy'] < 80).length;
+    if (isLastWord) {
+      try {
+        final repo = LessonRepository();
+        final response = await repo.finishLesson(
+          words,
+          widget.domainId,
+          widget.lessonNumber,
+        );
 
-      if (!mounted) return;
+        final String lessonId = response['lesson']['id'];
+        final int backendScore = response['score'] ?? 0;
+        final int correct =
+            wordResults.where((w) => w['accuracy'] >= 80).length;
+        final int wrong = wordResults.where((w) => w['accuracy'] < 80).length;
 
-      // ✅ Ne PAS faire pop() ici
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => LessonCompletedPage(
-            score: backendScore,
-            totalWords: words.length,
-            correctWords: correct,
-            wrongWords: wrong,
-            results: wordResults,
-            lessonNumber: widget.lessonNumber,
-            domain: widget.domainId,
-            lessonId: lessonId, // ✅ envoyé ici
+        if (!mounted) return;
+
+        // ✅ Ne PAS faire pop() ici
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder:
+                (_) => LessonCompletedPage(
+                  score: backendScore,
+                  totalWords: words.length,
+                  correctWords: correct,
+                  wrongWords: wrong,
+                  results: wordResults,
+                  lessonNumber: widget.lessonNumber,
+                  domain: widget.domainId,
+                  lessonId: lessonId, // ✅ envoyé ici
+                ),
           ),
-        ),
-      );
-    } catch (e) {
-      debugPrint("❌ Erreur repository: $e");
+        );
+      } catch (e) {
+        debugPrint("❌ Erreur repository: $e");
+      }
+    } else {
+      Navigator.pop(context);
+      await Future.delayed(const Duration(milliseconds: 200));
+      bloc.add(NextLessonWord());
     }
-  } else {
-    Navigator.pop(context);
-    await Future.delayed(const Duration(milliseconds: 200));
-    bloc.add(NextLessonWord());
-  }
 
-  if (mounted) {
-    setState(() => _recordedFilePath = null);
+    if (mounted) {
+      setState(() => _recordedFilePath = null);
+    }
   }
-}
 
   void _onRetry() {
     Navigator.pop(context);
@@ -704,6 +710,13 @@ void _onNext() async {
             // 🔁 Fallback pour les anciens états (sans progression)
             if (state is LessonLoaded) {
               final word = state.currentWord;
+
+              // ✅ CORRECTION : pour forcer le changement d’image quand on passe à un nouveau mot
+              if (_currentWordId != word.id) {
+                _currentWordId = word.id;
+                _cachedImages = [];
+              }
+
               final isSmall = MediaQuery.of(context).size.width < 600;
 
               return Padding(
