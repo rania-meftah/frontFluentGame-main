@@ -20,7 +20,6 @@ class TestRecap {
       level: json['level'],
       feedback: json['feedback'],
       language: json['language'] ?? "Unknown", // ✅ Ajout
-
       wordResults: List<WordResult>.from(
         (json['wordResults'] ?? []).map((w) => WordResult.fromJson(w)),
       ),

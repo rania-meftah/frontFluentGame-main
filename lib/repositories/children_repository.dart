@@ -175,10 +175,14 @@ class ChildrenRepository {
   }) async {
     final response = await http.post(
       Uri.parse('$baseUrl/api/children/login'), // adapte l'URL à ton backend
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        "Authorization": 'Bearer ${await storage.read(key: 'parent_token')}',
+      },
+
       body: json.encode({'childId': childId}),
     );
-
+    print(response);
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
       return data['token']; // adapte selon la réponse de ton backend

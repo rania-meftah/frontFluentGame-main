@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
 import 'package:my_flutter_app/blocs/lesson/lesson_bloc.dart';
-import 'package:my_flutter_app/blocs/lesson/lesson_event.dart';
 import 'package:my_flutter_app/repositories/lesson_repository.dart';
 import 'package:my_flutter_app/views/LessonPronunciationPage.dart';
 import 'package:my_flutter_app/views/ReviewScreen.dart';
 import 'package:my_flutter_app/views/leaderboard_page.dart';
 import 'package:my_flutter_app/views/lesson_progress_page.dart';
-import '../repositories/lesson_repository.dart';
+import 'package:my_flutter_app/views/HomeChildPage.dart';
 
 class LessonStatsPage extends StatelessWidget {
   final int score;
@@ -15,10 +15,14 @@ class LessonStatsPage extends StatelessWidget {
   final int correctWords;
   final int wrongWords;
   final List<Map<String, dynamic>> results;
-  final int lessonNumber;
-  final String domainId;
-  final String lessonId; // ✅ Nouveau champ pour l'ID de la leçon
-  final String domain;
+
+  // IDs فقط
+  final String domainId; // نطاق الدومين
+  final String lessonId; // Mongo _id (String)
+  final String level; // easy / medium / hard
+
+  // اختياري لو لازلت تستعمله في UI آخر
+  final int? lessonNumber;
 
   const LessonStatsPage({
     super.key,
@@ -27,14 +31,15 @@ class LessonStatsPage extends StatelessWidget {
     required this.correctWords,
     required this.wrongWords,
     required this.results,
-    required this.lessonNumber,
     required this.domainId,
     required this.lessonId,
-    required this.domain,
+    required this.level,
+    this.lessonNumber,
   });
 
   @override
   Widget build(BuildContext context) {
+    // إحصائيات مشتقة
     final int directCorrect =
         results
             .where(
@@ -42,6 +47,10 @@ class LessonStatsPage extends StatelessWidget {
             )
             .length;
     final int retried = results.where((r) => (r['retryCount'] ?? 1) > 1).length;
+
+    // لو LessonProgressPage يتطلب int:
+    final int currentLessonIdValue =
+        int.tryParse(lessonId) ?? (lessonNumber ?? 0);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -74,18 +83,18 @@ class LessonStatsPage extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
-            // ✅ Box style Figma
+            // بطاقة الإحصائيات
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24.0),
               child: Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
+                  boxShadow: const [
                     BoxShadow(
                       color: Colors.black12,
                       blurRadius: 10,
-                      offset: const Offset(0, 4),
+                      offset: Offset(0, 4),
                     ),
                   ],
                 ),
@@ -101,7 +110,7 @@ class LessonStatsPage extends StatelessWidget {
             ),
             const SizedBox(height: 30),
 
-            // ✅ Boutons avec icônes et texte
+            // أزرار الأكشن
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24.0),
               child: Wrap(
@@ -109,51 +118,44 @@ class LessonStatsPage extends StatelessWidget {
                 spacing: 24,
                 runSpacing: 16,
                 children: [
+                  // Play Again
                   _imageActionButton(
                     assetImage: "assets/images/play.png",
                     label: "Play Again",
                     onTap: () async {
                       try {
-                        // ✅ 1. Réinitialiser le score dans le backend
+                        // 1) Reset score في الباك
                         await LessonRepository().resetLessonScore(
-                          domainId,
-                          lessonNumber,
+                          lessonId: lessonId,
                         );
 
-                        // ✅ 2. Ouvrir la leçon avec un nouveau BLoC propre + rechargement
+                        // 2) ارجع لنفس الدرس بنفس الـ lessonId
+                        //    الصفحة تشحن المحتوى وحدها على init
+                        //    (ما يلزمش نبعت Event إضافي)
+                        // ignore: use_build_context_synchronously
                         await Navigator.pushReplacement(
                           context,
                           MaterialPageRoute(
                             builder:
                                 (_) => BlocProvider(
-                                  create:
-                                      (_) => LessonBloc(
-                                        LessonRepository(),
-                                      )..add(
-                                        ResetScoreAndReloadLesson(
-                                          domainId,
-                                          lessonId, // ✅ toujours un String ici aussi
-                                          lessonNumber,
-                                          'Easy',
-                                        ),
-                                      ),
+                                  create: (_) => LessonBloc(LessonRepository()),
                                   child: LessonPronunciationPage(
                                     domainId: domainId,
-                                    lessonNumber: lessonNumber,
-                                    level: 'Easy',
+                                    lessonId: lessonId,
+                                    level: level,
                                   ),
                                 ),
                           ),
                         );
                       } catch (e) {
-                        // ❌ En cas d'erreur d'API
+                        // ignore: use_build_context_synchronously
                         showDialog(
                           context: context,
                           builder:
                               (_) => AlertDialog(
                                 title: const Text("Erreur"),
                                 content: Text(
-                                  "Échec lors du reset du score :\n${e.toString()}",
+                                  "Échec lors du reset du score :\n$e",
                                 ),
                                 actions: [
                                   TextButton(
@@ -167,6 +169,7 @@ class LessonStatsPage extends StatelessWidget {
                     },
                   ),
 
+                  // Review
                   _imageActionButton(
                     assetImage: "assets/images/review.png",
                     label: "Review",
@@ -175,13 +178,13 @@ class LessonStatsPage extends StatelessWidget {
                         context,
                         MaterialPageRoute(
                           builder:
-                              (context) => ReviewScreen(
-                                lessonId: lessonId, // ✅ ici aussi
-                              ),
+                              (context) => ReviewScreen(lessonId: lessonId),
                         ),
                       );
                     },
-                  ), // ✅ PAS de point-virgule ici !
+                  ),
+
+                  // Leaderboard
                   _imageActionButton(
                     assetImage: "assets/images/leaderboard.png",
                     label: "Leaderboard",
@@ -196,11 +199,23 @@ class LessonStatsPage extends StatelessWidget {
                       );
                     },
                   ),
+
+                  // Home
+                  // Home
                   _imageActionButton(
                     assetImage: "assets/images/home.png",
                     label: "Home",
-                    onTap: () => Navigator.pop(context),
+                    onTap: () {
+                      Navigator.of(context).pushAndRemoveUntil(
+                        MaterialPageRoute(
+                          builder: (_) => const HomeChildPage(),
+                        ),
+                        (route) => false, // vide toute la pile
+                      );
+                    },
                   ),
+
+                  // Next Lesson (لو لازلت تعتمد على ProgressPage)
                   _imageActionButton(
                     assetImage: "assets/images/next.png",
                     label: "Next Lesson",
@@ -210,7 +225,10 @@ class LessonStatsPage extends StatelessWidget {
                         MaterialPageRoute(
                           builder:
                               (_) => LessonProgressPage(
-                                currentLesson: lessonNumber,
+                                currentLessonId: currentLessonIdValue,
+                                currentLessonNumber: lessonNumber ?? 0,
+                                domainId: domainId,
+                                level: level,
                               ),
                         ),
                       );
@@ -219,6 +237,7 @@ class LessonStatsPage extends StatelessWidget {
                 ],
               ),
             ),
+
             const SizedBox(height: 30),
           ],
         ),

@@ -2,12 +2,11 @@ import 'package:my_flutter_app/models/word_model.dart';
 
 abstract class LessonEvent {}
 
-class LoadLessonWords extends LessonEvent {
+/// ✅ Charger une leçon complète (mots/phrases) par domainId + (optionnel) lessonId
+class LoadLessonContent extends LessonEvent {
   final String domainId;
-  final int lessonNumber;
-  final String level;
-
-  LoadLessonWords(this.domainId, this.lessonNumber, this.level);
+  final String? lessonId;
+  LoadLessonContent({required this.domainId, this.lessonId});
 }
 
 class NextLessonWord extends LessonEvent {}
@@ -21,32 +20,24 @@ class RepeatSpecificWord extends LessonEvent {
 
 /// ✅ Fin de leçon
 class FinishLessonEvent extends LessonEvent {
-  final List<WordModel> wordResults;
+  final List<WordModel> words; // résultats
   final String domainId;
-  final int lessonNumber;
+  final String lessonId;
 
-  FinishLessonEvent(this.wordResults, this.domainId, this.lessonNumber);
+  FinishLessonEvent(this.words, this.domainId, this.lessonId);
 }
 
-/// ✅ Réinitialiser le score de la leçon (Play Again) — version modifiée
+/// ✅ Réinitialiser le score (Play Again)
 class ResetLessonScore extends LessonEvent {
-  final String domainId;
-  final int lessonNumber;
-
-  ResetLessonScore(this.domainId, this.lessonNumber);
+  final String lessonId;
+  ResetLessonScore(this.lessonId);
 }
 
-/// ✅ Réinitialiser PUIS recharger — version modifiée
+/// ✅ Réinitialiser PUIS recharger — Play Again + Reload
 class ResetScoreAndReloadLesson extends LessonEvent {
   final String lessonId;
   final String domainId;
-  final int lessonNumber;
-  final String level;
+  final String level; // (اختياري في الـUI)
 
-  ResetScoreAndReloadLesson(
-    this.lessonId,
-    this.domainId,
-    this.lessonNumber,
-    this.level,
-  );
+  ResetScoreAndReloadLesson(this.lessonId, this.domainId, this.level);
 }

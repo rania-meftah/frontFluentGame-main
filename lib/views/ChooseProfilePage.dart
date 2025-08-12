@@ -53,6 +53,7 @@ class _ChooseProfilePageState extends State<ChooseProfilePage>
     if (childToken == null) {
       // Appel au repository pour login
       final repo = ChildrenRepository();
+      print("🔄 Switching to child profile: $childId");
       childToken = await repo.childLogin(childId: childId);
       if (childToken == null) {
         throw Exception("❌ Impossible de se connecter à ce profil enfant.");

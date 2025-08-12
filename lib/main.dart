@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
 import 'package:my_flutter_app/blocs/Progress/ProgressBloc.dart';
 import 'package:my_flutter_app/blocs/leaderboard/leaderboard_bloc.dart';
+import 'package:my_flutter_app/blocs/lesson/lesson_bloc.dart';
+
+import 'package:my_flutter_app/repositories/lesson_repository.dart';
 
 // ✅ Vues
 import 'views/AdminWebViewPage.dart';
@@ -19,8 +23,8 @@ import 'views/NewPasswordPage.dart';
 import 'views/select_language_page.dart';
 import 'views/edit_parent_page.dart';
 import 'views/child_recap_page.dart';
-import 'views/leaderboard_page.dart'; // ✅
-import 'views/avatar_selection_page.dart'; // ✅
+import 'views/leaderboard_page.dart';
+import 'views/avatar_selection_page.dart';
 
 import 'blocs/login/auth_bloc.dart';
 import 'blocs/signup/signup_bloc.dart';
@@ -33,7 +37,7 @@ import 'blocs/parent/parent_bloc.dart';
 
 import 'services/auth_service.dart';
 import 'services/language_service.dart';
-import 'services/leaderboard_service.dart'; // ✅
+import 'services/leaderboard_service.dart';
 
 import 'repositories/children_repository.dart';
 import 'repositories/parent_repository.dart';
@@ -52,6 +56,9 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final authService = AuthService();
     final languageService = LanguageService();
+
+    // 👇 Une seule instance partagée entre les blocs
+    final lessonRepo = LessonRepository();
 
     return MultiBlocProvider(
       providers: [
@@ -74,13 +81,16 @@ class MyApp extends StatelessWidget {
           create: (_) => ChildrenBloc(ChildrenRepository()),
         ),
 
-        // ✅ BLoC pour le leaderboard
+        // Leaderboard
         BlocProvider<LeaderboardBloc>(
           create: (_) => LeaderboardBloc(LeaderboardService()),
         ),
-        BlocProvider<ProgressBloc>(
-          create: (_) => ProgressBloc(),
-        ), // ou ProgressBloc(ProgressService())
+
+        // 👇 ICI la correction : on passe lessonRepo au ProgressBloc
+        BlocProvider<ProgressBloc>(create: (_) => ProgressBloc(lessonRepo)),
+
+        // 👇 Et au LessonBloc aussi
+        BlocProvider<LessonBloc>(create: (_) => LessonBloc(lessonRepo)),
       ],
       child: MaterialApp(
         title: 'FLUBINGO',
@@ -100,12 +110,7 @@ class MyApp extends StatelessWidget {
               (context) => const SelectLanguagePage(childId: ''),
           '/child-home': (context) => const HomeChildPage(),
           '/choose-profile': (context) => const ChooseProfilePage(),
-
-          // ✅ Route leaderboard (accès via pushNamed)
-          '/leaderboard':
-              (context) => LeaderboardPage(
-                initialPeriod: 'today',
-              ), // ou 'month' ou 'all'
+          '/leaderboard': (context) => LeaderboardPage(initialPeriod: 'today'),
         },
         onGenerateRoute: (settings) {
           final args = settings.arguments as Map<String, dynamic>?;
@@ -140,6 +145,7 @@ class MyApp extends StatelessWidget {
                       level: args?['level'],
                     ),
               );
+
             case '/choose-avatar':
               return MaterialPageRoute(
                 builder:
@@ -171,7 +177,6 @@ class MyApp extends StatelessWidget {
             case '/child-recap':
               final args = settings.arguments as Map<String, dynamic>;
               final child = args['child'] as ChildModel;
-
               return MaterialPageRoute(
                 builder: (_) => ChildRecapPage(child: child),
               );

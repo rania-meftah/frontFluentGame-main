@@ -141,30 +141,7 @@ class _SignupPageState extends State<SignupPage> {
                         );
                       },
                     ),
-                    const SizedBox(height: 20),
-                    const Text('or continue with'),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          onPressed: () => print("Signup with Google"),
-                          icon: const Icon(
-                            Icons.g_mobiledata,
-                            size: 40,
-                            color: Color.fromARGB(255, 204, 125, 165),
-                          ),
-                        ),
-                        const SizedBox(width: 20),
-                        IconButton(
-                          onPressed: () => print("Signup with Phone"),
-                          icon: const Icon(
-                            Icons.phone_android,
-                            size: 20,
-                            color: Color.fromARGB(255, 204, 125, 165),
-                          ),
-                        ),
-                      ],
-                    ),
+
                     TextButton(
                       onPressed: () => Navigator.pushNamed(context, '/login'),
                       child: const Text(

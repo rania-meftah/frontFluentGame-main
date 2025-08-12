@@ -190,36 +190,6 @@ class _LoginPageState extends State<LoginPage> {
                       ),
 
                       const SizedBox(height: 20),
-                      const Text('or continue with'),
-                      const SizedBox(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            onPressed: () {
-                              print("Login with Google");
-                            },
-                            icon: const Icon(
-                              Icons.g_mobiledata,
-                              size: 40,
-                              color: Color.fromARGB(255, 204, 125, 165),
-                            ),
-                          ),
-                          const SizedBox(width: 20),
-                          IconButton(
-                            onPressed: () {
-                              print("Login with Phone");
-                            },
-                            icon: const Icon(
-                              Icons.phone_android,
-                              size: 24,
-                              color: Color.fromARGB(255, 204, 125, 165),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 20),
                       TextButton(
                         onPressed: () {
                           Navigator.pushNamed(context, '/signup');

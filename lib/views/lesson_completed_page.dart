@@ -7,9 +7,14 @@ class LessonCompletedPage extends StatelessWidget {
   final int correctWords;
   final int wrongWords;
   final List<Map<String, dynamic>> results;
-  final int lessonNumber;
-  final String domain;
+
+  // ❗️نستعمل IDs فقط
+  final String domainId;
   final String lessonId;
+  final String level;
+
+  // اختياري لو لازلت تستعمله في شاشة قديمة
+  final int? lessonNumber;
 
   const LessonCompletedPage({
     super.key,
@@ -18,9 +23,10 @@ class LessonCompletedPage extends StatelessWidget {
     required this.correctWords,
     required this.wrongWords,
     required this.results,
-    required this.lessonNumber,
-    required this.domain,
-    required this.lessonId, // ✅ Nouveau champ
+    required this.domainId,
+    required this.lessonId,
+    required this.level,
+    this.lessonNumber, // optional
   });
 
   @override
@@ -63,11 +69,12 @@ class LessonCompletedPage extends StatelessWidget {
                               correctWords: correctWords,
                               wrongWords: wrongWords,
                               results: results,
-                              lessonNumber:
-                                  lessonNumber, // ici tu passes la valeur
-                              domain: domain, // et ici aussi
+                              // ❗️خليها domainId فقط
+                              domainId: domainId,
                               lessonId: lessonId,
-                              domainId: domain,
+                              level: level,
+                              // لو لازلت تحتاج رقم الدرس:
+                              lessonNumber: lessonNumber ?? 0,
                             ),
                       ),
                     );

@@ -1,43 +1,62 @@
-/* Code complet avec compteur temps réel et image dans la popup */
+/* Code complet avec compteur temps réel et image dans la popup — version lessonId */
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_sound/flutter_sound.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
-import 'package:my_flutter_app/repositories/lesson_repository.dart';
-import 'package:my_flutter_app/utils.dart';
-import 'package:my_flutter_app/views/lesson_failure_page.dart';
-import 'package:my_flutter_app/views/lesson_success_page.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:audioplayers/audioplayers.dart';
 
-import '../../constants.dart';
-import '../../models/word_model.dart';
 import '../../blocs/lesson/lesson_bloc.dart';
 import '../../blocs/lesson/lesson_event.dart';
 import '../../blocs/lesson/lesson_state.dart';
+import '../../constants.dart';
+import '../../models/word_model.dart';
+import '../../repositories/lesson_repository.dart';
+import '../../utils.dart';
 import '../views/lesson_completed_page.dart';
+import 'lesson_failure_page.dart';
+import 'lesson_success_page.dart';
+
+// ========= NOUVEAU HELPER: construit une URL absolue ET encodée pour l'audio =========
+// Ex: "dataset_ar/audio/words/الإقطاع.mp3" -> "http://IP:PORT/dataset_ar/audio/words/%D8...mp3"
+String buildEncodedUrl(String raw) {
+  final full = raw.startsWith('http')
+      ? raw
+      : '$baseUrl/${raw.startsWith('/') ? raw.substring(1) : raw}';
+
+  final u = Uri.parse(full);
+  final encoded = Uri(
+    scheme: u.scheme,
+    host: u.host,
+    port: u.hasPort ? u.port : null,
+    pathSegments: u.pathSegments, // encodage auto des segments (caractères arabes, espaces, ...)
+    queryParameters: u.queryParameters.isEmpty ? null : u.queryParameters,
+  );
+  return encoded.toString();
+}
+// =====================================================================================
 
 class LessonPronunciationPage extends StatefulWidget {
   final String domainId;
-  final int lessonNumber;
   final String level;
+  /// optionnel: si null, le backend renvoie la “next”
+  final String? lessonId;
 
   const LessonPronunciationPage({
     super.key,
     required this.domainId,
-    required this.lessonNumber,
     required this.level,
+    this.lessonId,
   });
 
   @override
-  State<LessonPronunciationPage> createState() =>
-      _LessonPronunciationPageState();
+  State<LessonPronunciationPage> createState() => _LessonPronunciationPageState();
 }
 
 class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
@@ -47,38 +66,43 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
   bool _isRecording = false;
   String? _filePath;
   String? _recordedFilePath;
+  /// تجميع محلي لمحاولات الكلمات (غير ضروري للبزنس، فقط للعرض إن احتجت)
   List<Map<String, dynamic>> wordResults = [];
   WordModel? _lastFailedWord;
   List<String> _cachedImages = [];
   String? _currentWordId;
 
   int hearts = 5;
-  List<Timer> heartTimers = [];
-  List<DateTime?> heartRechargeTimes = List.filled(5, null);
+  final List<Timer> heartTimers = [];
+  final List<DateTime?> heartRechargeTimes = List.filled(5, null);
   bool _isOnWaitPage = false;
-
-  Timer? _globalTickTimer;
 
   @override
   void initState() {
     super.initState();
-
-    // ✅ Vider les résultats de la session précédente
     wordResults = [];
-
     _initRecorder();
 
+    // ✅ charge par lessonId si fourni, sinon backend choisit la “next”
     context.read<LessonBloc>().add(
-      LoadLessonWords(widget.domainId, widget.lessonNumber, widget.level),
+      LoadLessonContent(domainId: widget.domainId, lessonId: widget.lessonId),
     );
   }
 
   Future<void> _initRecorder() async {
-    await Permission.microphone.request();
+    final mic = await Permission.microphone.request();
+    if (!mic.isGranted) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Microphone permission required")),
+      );
+      return;
+    }
     await _recorder.openRecorder();
   }
 
   Future<void> _startRecording() async {
+    if (_isRecording) return;
     final dir = await getTemporaryDirectory();
     _filePath = '${dir.path}/lesson_audio.aac';
     await _recorder.startRecorder(
@@ -87,27 +111,27 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
       bitRate: 128000,
       sampleRate: 16000,
     );
-    setState(() => _isRecording = true);
+    if (mounted) setState(() => _isRecording = true);
   }
 
   Future<void> _stopAndSend(WordModel wordModel) async {
-    await Future.delayed(const Duration(milliseconds: 500));
+    await Future.delayed(const Duration(milliseconds: 250));
     await _recorder.stopRecorder();
-    setState(() => _isRecording = false);
+    if (mounted) setState(() => _isRecording = false);
 
     final file = File(_filePath!);
     if (!await file.exists()) return;
 
-    final player = AudioPlayer();
-    await player.play(DeviceFileSource(_filePath!));
+    // ▶️ playback
+    await _player.play(DeviceFileSource(_filePath!));
 
     try {
-      var request = http.MultipartRequest(
+      final req = http.MultipartRequest(
         'POST',
         Uri.parse('$baseUrl/api/tests/check-pronunciation'),
       );
-      request.fields['word'] = wordModel.word;
-      request.files.add(
+      req.fields['word'] = wordModel.word;
+      req.files.add(
         await http.MultipartFile.fromPath(
           'audio',
           _filePath!,
@@ -115,45 +139,39 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
         ),
       );
 
-      var streamedResponse = await request.send();
-      final responseString = await streamedResponse.stream.bytesToString();
+      final streamed = await req.send();
+      final responseString = await streamed.stream.bytesToString();
 
-      if (streamedResponse.statusCode == 200) {
+      if (streamed.statusCode == 200) {
         final formatted = _formatResponse(responseString);
 
-        final existingIndex = wordResults.indexWhere(
-          (w) => w['word'] == wordModel.id,
-        );
-
-        if (existingIndex != -1) {
-          wordResults[existingIndex]['retryCount'] += 1;
-          wordResults[existingIndex]['accuracy'] = formatted['correct_percent'];
+        // ✅ خزّن/حدّث المحاولة محليًا (مفيد للإحصائيات الدنيا)
+        final idx = wordResults.indexWhere((w) => w['wordId'] == wordModel.id);
+        if (idx != -1) {
+          wordResults[idx]['retryCount'] = (wordResults[idx]['retryCount'] ?? 0) + 1;
+          wordResults[idx]['accuracy']   = formatted['correct_percent'];
         } else {
           wordResults.add({
-            'word': wordModel.id,
-            'text': wordModel.word,
-            'accuracy': formatted['correct_percent'],
-            'retryCount': 1,
+            'wordId'    : wordModel.id,
+            'text'      : wordModel.word,
+            'accuracy'  : formatted['correct_percent'],
+            'retryCount': 1, // أول محاولة
           });
         }
 
-        // ✅ Mise à jour du WordModel pour que finishLesson envoie les bonnes données
-        wordModel.accuracy = formatted['correct_percent'];
-        if (existingIndex != -1) {
-          wordModel.retryCount += 1;
-        } else {
-          wordModel.retryCount = 1;
+        // ✅ عكس نفس الشيء على الموديل (هو اللي باش نبعثوه للشاشة الموالية)
+        wordModel.accuracy   = formatted['correct_percent'];
+        wordModel.retryCount = (wordModel.retryCount) + 1; // إذا كان 0 → يصير 1
+
+        if (mounted) {
+          setState(() {
+            _recordedFilePath = _filePath;
+          });
         }
 
-        print(
-          "📊 MOT mis à jour → ${wordModel.word} | accuracy: ${wordModel.accuracy} | retries: ${wordModel.retryCount}",
-        );
-
-        setState(() {
-          _recordedFilePath = _filePath;
-        });
-
         _navigateToFeedback(wordModel, formatted);
+      } else {
+        debugPrint('Pronunciation API failed: ${streamed.statusCode} $responseString');
       }
     } catch (e) {
       debugPrint('Erreur : $e');
@@ -165,82 +183,61 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
       setState(() {
         final index = 5 - hearts;
         hearts--;
-        heartRechargeTimes[index] = DateTime.now().add(
-          const Duration(minutes: 6),
-        );
+        heartRechargeTimes[index] = DateTime.now().add(const Duration(minutes: 2));
       });
       _startHeartRechargeTimer();
     }
   }
 
   void _startHeartRechargeTimer() {
-    final timer = Timer(const Duration(minutes: 6), () {
-      if (mounted) {
-        setState(() {
-          for (int i = 0; i < 5; i++) {
-            if (heartRechargeTimes[i] != null &&
-                DateTime.now().isAfter(heartRechargeTimes[i]!)) {
-              heartRechargeTimes[i] = null;
-              hearts++;
+    final timer = Timer(const Duration(minutes: 2), () {
+      if (!mounted) return;
+      setState(() {
+        for (int i = 0; i < 5; i++) {
+          if (heartRechargeTimes[i] != null &&
+              DateTime.now().isAfter(heartRechargeTimes[i]!)) {
+            heartRechargeTimes[i] = null;
+            hearts++;
 
-              if (_isOnWaitPage && hearts > 0) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (!mounted) return;
-
-                  final scaffoldMessenger = ScaffoldMessenger.of(context);
-
-                  scaffoldMessenger.showSnackBar(
-                    SnackBar(
-                      backgroundColor: Colors.white,
-                      duration: const Duration(seconds: 3),
-                      behavior: SnackBarBehavior.floating,
-                      margin: const EdgeInsets.only(
-                        top: 40,
-                        left: 16,
-                        right: 16,
-                      ),
-                      padding: const EdgeInsets.all(16),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      content: Row(
-                        children: [
-                          Image.asset('assets/images/heart.png', height: 32),
-                          const SizedBox(width: 16),
-                          const Expanded(
-                            child: Text(
-                              "🎉 A heart is ready! Resuming lesson...",
-                              style: TextStyle(
-                                fontSize: 16,
-                                color: Colors.black87,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+            if (_isOnWaitPage && hearts > 0) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    backgroundColor: Colors.white,
+                    duration: const Duration(seconds: 3),
+                    behavior: SnackBarBehavior.floating,
+                    margin: const EdgeInsets.only(top: 40, left: 16, right: 16),
+                    padding: const EdgeInsets.all(16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                  );
+                    content: Row(
+                      children: [
+                        Image.asset('assets/images/heart.png', height: 32),
+                        const SizedBox(width: 16),
+                        const Expanded(
+                          child: Text(
+                            "🎉 A heart is ready! Resuming lesson...",
+                            style: TextStyle(fontSize: 16, color: Colors.black87, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
 
-                  // ✅ Redirige immédiatement SANS revenir à la racine
-                  Future.delayed(const Duration(seconds: 3), () {
-                    if (!mounted) return;
-                    Navigator.of(
-                      context,
-                    ).pop(); // Ferme uniquement la page d'attente
-                    Future.delayed(
-                      const Duration(milliseconds: 300),
-                      _retryLastFailedWord,
-                    );
-                  });
+                Future.delayed(const Duration(seconds: 3), () {
+                  if (!mounted) return;
+                  Navigator.of(context).pop(); // close wait page
+                  Future.delayed(const Duration(milliseconds: 300), _retryLastFailedWord);
                 });
-              }
-
-              break; // ne recharge qu’un cœur à la fois
+              });
             }
+            break;
           }
-        });
-      }
+        }
+      });
     });
 
     heartTimers.add(timer);
@@ -259,144 +256,126 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder:
-            (_) => Scaffold(
-              backgroundColor: Colors.white,
-              body: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Image.asset("assets/images/empty_heart.png", height: 180),
-                    const SizedBox(height: 20),
-                    const Text(
-                      "Out of Hearts 💔",
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.redAccent,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 40.0),
-                      child: Text(
-                        "Oops! You’ve run out of hearts.\nTake a little break and come back stronger! 💪",
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 16, color: Colors.black87),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    const Text(
-                      "We’ll bring you back as soon as a heart is ready!",
-                      style: TextStyle(fontSize: 14, color: Colors.grey),
-                    ),
-                    const SizedBox(height: 30),
-
-                    // ✅ Nouveau bouton pour reprendre l'étape échouée
-                    if (hearts > 0 && _lastFailedWord != null)
-                      ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          Future.delayed(
-                            const Duration(milliseconds: 300),
-                            _retryLastFailedWord,
-                          );
-                        },
-                        icon: const Icon(Icons.replay),
-                        label: const Text("🔁 Pick up where I left off"),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.orangeAccent,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 12,
-                          ),
-                        ),
-                      ),
-
-                    const SizedBox(height: 16),
-
-                    ElevatedButton.icon(
-                      onPressed: _showHeartStatusDialog,
-                      icon: const Icon(Icons.timer),
-                      label: const Text("⏱ Time before next heart"),
-
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.pinkAccent,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 12,
-                        ),
-                      ),
-                    ),
-                  ],
+        builder: (_) => Scaffold(
+          backgroundColor: Colors.white,
+          body: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Image.asset("assets/images/empty_heart.png", height: 180),
+                const SizedBox(height: 20),
+                const Text(
+                  "Out of Hearts 💔",
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.redAccent),
                 ),
-              ),
+                const SizedBox(height: 12),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 40.0),
+                  child: Text(
+                    "Oops! You’ve run out of hearts.\nTake a little break and come back stronger! 💪",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 16, color: Colors.black87),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                const Text(
+                  "We’ll bring you back as soon as a heart is ready!",
+                  style: TextStyle(fontSize: 14, color: Colors.grey),
+                ),
+                const SizedBox(height: 30),
+                if (hearts > 0 && _lastFailedWord != null)
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      Future.delayed(const Duration(milliseconds: 300), _retryLastFailedWord);
+                    },
+                    icon: const Icon(Icons.replay),
+                    label: const Text("🔁 Pick up where I left off"),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.orangeAccent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    ),
+                  ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: _showHeartStatusDialog,
+                  icon: const Icon(Icons.timer),
+                  label: const Text("⏱ Time before next heart"),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.pinkAccent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  ),
+                ),
+              ],
             ),
+          ),
+        ),
       ),
     ).then((_) => _isOnWaitPage = false);
   }
 
-  int _calculateScore() {
-    int score = 0;
-    for (var result in wordResults) {
-      score += (result['accuracy'] as int);
-    }
-    return (score / wordResults.length).round();
-  }
-
   void _onNext() async {
     final bloc = context.read<LessonBloc>();
-    final state = bloc.state;
+    final s = bloc.state;
 
-    if (!mounted || !(state is LessonLoaded || state is LessonLoadedExtended))
-      return;
+    if (!mounted) return;
+    if (s is! LessonLoaded && s is! LessonLoadedExtended) return;
 
-    final words =
-        (state is LessonLoaded)
-            ? state.words
-            : (state as LessonLoadedExtended).words;
-
-    final currentIndex =
-        (state is LessonLoaded)
-            ? state.currentIndex
-            : (state as LessonLoadedExtended).currentIndex;
-
+    final words = (s is LessonLoaded) ? s.words : (s as LessonLoadedExtended).words;
+    final currentIndex = (s is LessonLoaded) ? s.currentIndex : (s as LessonLoadedExtended).currentIndex;
     final bool isLastWord = currentIndex + 1 >= words.length;
 
     if (isLastWord) {
       try {
         final repo = LessonRepository();
+
+        // ✅ خُذ الـ lessonId الفعلي
+        final activeLessonId = widget.lessonId ?? _getLessonIdFromState(s);
+        if (activeLessonId == null || activeLessonId.isEmpty) {
+          debugPrint("❌ lessonId manquant pour finishLesson");
+          return;
+        }
+
+        // إبني payload من الموديلات (باش يتسجل retryCount الصحيح)
+        final payload = words.map((w) => w.toResultJson()).toList();
+
         final response = await repo.finishLesson(
-          words,
-          widget.domainId,
-          widget.lessonNumber,
+          domainId: widget.domainId,
+          lessonId: activeLessonId,
+          words: words, // لو طريقتك الحالية تسلّم الموديلات، خليه. وإلاّ بدّل لـ payload
         );
 
-        final String lessonId = response['lesson']['id'];
+        final String lessonId = (response['lesson']?['id'] as String?) ?? activeLessonId;
         final int backendScore = response['score'] ?? 0;
-        final int correct =
-            wordResults.where((w) => w['accuracy'] >= 80).length;
-        final int wrong = wordResults.where((w) => w['accuracy'] < 80).length;
+
+        // ✅ results اللي تمشي للشاشة الجاية فيها retryCount
+        final List<Map<String, dynamic>> res = words.map((w) => {
+          "wordId": w.id,
+          "text": w.word,
+          "accuracy": w.accuracy,
+          "retryCount": w.retryCount,
+        }).toList();
+
+        final int correct = res.where((w) => (w['accuracy'] ?? 0) >= 80).length;
+        final int wrong   = res.where((w) => (w['accuracy'] ?? 0) < 80).length;
 
         if (!mounted) return;
 
-        // ✅ Ne PAS faire pop() ici
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder:
-                (_) => LessonCompletedPage(
-                  score: backendScore,
-                  totalWords: words.length,
-                  correctWords: correct,
-                  wrongWords: wrong,
-                  results: wordResults,
-                  lessonNumber: widget.lessonNumber,
-                  domain: widget.domainId,
-                  lessonId: lessonId, // ✅ envoyé ici
-                ),
+            builder: (_) => LessonCompletedPage(
+              score: backendScore,
+              totalWords: words.length,
+              correctWords: correct,
+              wrongWords: wrong,
+              results: res,
+              domainId: widget.domainId,
+              lessonId: lessonId,
+              level: widget.level,
+            ),
           ),
         );
       } catch (e) {
@@ -413,21 +392,26 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
     }
   }
 
+  String? _getLessonIdFromState(LessonState state) {
+    if (state is LessonLoadedExtended) return state.lessonId;
+    if (state is LessonLoaded)         return state.lessonId;
+    return null;
+  }
+
   void _onRetry() {
     Navigator.pop(context);
   }
 
   void _navigateToFeedback(WordModel wordModel, Map<String, dynamic> result) {
-    final percent = result['correct_percent'] ?? 0;
-    final incorrect = result['incorrect'] ?? [];
+    final percent   = result['correct_percent'] ?? 0;
+    final incorrect = result['incorrect'] ?? <int>[];
     final isCorrect = percent == 100 && incorrect.isEmpty;
-    final imageUrl =
-        wordModel.images != null && wordModel.images!.isNotEmpty
-            ? baseUrl + wordModel.images!.first
-            : '';
+    final imageUrl  = (wordModel.images != null && wordModel.images!.isNotEmpty)
+        ? fixUrl(wordModel.images!.first)
+        : '';
 
     if (!isCorrect) {
-      _lastFailedWord = wordModel; // <-- Sauvegarde du mot échoué
+      _lastFailedWord = wordModel;
       _useHeart();
       if (hearts <= 0) {
         _showWaitPage();
@@ -435,25 +419,24 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
       }
     }
 
-    final page =
-        isCorrect
-            ? LessonSuccessPage(
-              word: wordModel.word,
-              recordedFile: _recordedFilePath!,
-              onNext: _onNext,
-            )
-            : LessonFailurePage(
-              word: result['text'],
-              incorrectIndices: incorrect,
-              percent: percent,
-              imageUrl: imageUrl,
-              recordedFile: _recordedFilePath!,
-              onNext: _onNext,
-              onRetry: _onRetry,
-              canRetry: hearts > 0,
-              cooldownActive: false,
-              cooldownSeconds: 0,
-            );
+    final page = isCorrect
+        ? LessonSuccessPage(
+            word: wordModel.word,
+            recordedFile: _recordedFilePath!,
+            onNext: _onNext,
+          )
+        : LessonFailurePage(
+            word: result['text'],
+            incorrectIndices: incorrect,
+            percent: percent,
+            imageUrl: imageUrl,
+            recordedFile: _recordedFilePath!,
+            onNext: _onNext,
+            onRetry: _onRetry,
+            canRetry: hearts > 0,
+            cooldownActive: false,
+            cooldownSeconds: 0,
+          );
 
     Navigator.push(context, MaterialPageRoute(builder: (_) => page));
   }
@@ -461,34 +444,33 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
   Map<String, dynamic> _formatResponse(String response) {
     try {
       final json = jsonDecode(response);
-      final incorrect = List<int>.from(json['incorrect_indices'] ?? []);
-      final totalLetters = (json['target_text'] ?? '').length;
-      final correctCount = totalLetters - incorrect.length;
-      final correctPercent =
-          totalLetters > 0 ? (correctCount / totalLetters * 100).round() : 0;
+      final incorrect     = List<int>.from(json['incorrect_indices'] ?? []);
+      final totalLetters  = (json['target_text'] ?? '').length;
+      final correctCount  = totalLetters - incorrect.length;
+      final correctPercent = totalLetters > 0 ? (correctCount / totalLetters * 100).round() : 0;
 
       return {
-        'text': json['target_text'] ?? '',
-        'phonetic': json['target_phonetic'] ?? '',
-        'incorrect': incorrect,
-        'correct_percent': correctPercent,
-        'raw': response,
+        'text'            : json['target_text'] ?? '',
+        'phonetic'        : json['target_phonetic'] ?? '',
+        'incorrect'       : incorrect,
+        'correct_percent' : correctPercent,
+        'raw'             : response,
       };
     } catch (_) {
       return {
-        'text': '',
-        'phonetic': '',
-        'incorrect': [],
-        'correct_percent': 0,
-        'raw': response,
+        'text'            : '',
+        'phonetic'        : '',
+        'incorrect'       : <int>[],
+        'correct_percent' : 0,
+        'raw'             : response,
       };
     }
   }
 
   Future<List<String>> _filterValidImages(List<String> imagePaths) async {
-    List<String> validImages = [];
-    for (String img in imagePaths) {
-      final url = fixUrl(img); // ✅ correction ici
+    final List<String> validImages = [];
+    for (final img in imagePaths) {
+      final url = fixUrl(img);
       try {
         final res = await http.head(Uri.parse(url));
         if (res.statusCode == 200) validImages.add(img);
@@ -497,44 +479,23 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
     return validImages;
   }
 
-  @override
-  void dispose() {
-    _recorder.closeRecorder();
-    for (var t in heartTimers) {
-      t.cancel();
-    }
-    _globalTickTimer?.cancel();
-    super.dispose();
-  }
-
   void _showHeartStatusDialog() {
+    Timer? dialogTimer;
+
     showDialog(
       context: context,
+      barrierDismissible: true,
       builder: (_) {
         return StatefulBuilder(
           builder: (context, setStateDialog) {
-            final nextRecharge =
-                heartRechargeTimes
-                    .where((t) => t != null)
-                    .cast<DateTime>()
-                    .toList()
-                  ..sort();
+            dialogTimer ??= Timer.periodic(const Duration(seconds: 1), (_) => setStateDialog(() {}));
 
-            final waitingHeart =
-                nextRecharge.isNotEmpty ? nextRecharge.first : null;
-            final remaining =
-                waitingHeart != null
-                    ? waitingHeart.difference(DateTime.now())
-                    : Duration.zero;
+            final nextRecharge = heartRechargeTimes.where((t) => t != null).cast<DateTime>().toList()..sort();
+            final waitingHeart = nextRecharge.isNotEmpty ? nextRecharge.first : null;
+            final remaining    = waitingHeart != null ? waitingHeart.difference(DateTime.now()) : Duration.zero;
 
-            final minutes = remaining.inMinutes
-                .remainder(60)
-                .toString()
-                .padLeft(2, '0');
-            final seconds = remaining.inSeconds
-                .remainder(60)
-                .toString()
-                .padLeft(2, '0');
+            final minutes = remaining.inMinutes.remainder(60).toString().padLeft(2, '0');
+            final seconds = remaining.inSeconds.remainder(60).toString().padLeft(2, '0');
 
             return AlertDialog(
               title: const Text("❤️ Next Heart Recharge"),
@@ -544,28 +505,21 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
                   Image.asset("assets/images/waiting.png", height: 100),
                   const SizedBox(height: 12),
                   if (waitingHeart != null)
-                    Text(
-                      "⌛ Next heart in $minutes:$seconds",
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontFamily: 'monospace',
-                        color: Colors.black87,
-                      ),
+                    Text("⌛ Next heart in $minutes:$seconds",
+                      style: const TextStyle(fontSize: 16, fontFamily: 'monospace', color: Colors.black87),
                     )
                   else
-                    const Text(
-                      "✅ All hearts are full!",
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: Colors.green,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    const Text("✅ All hearts are full!",
+                      style: TextStyle(fontSize: 16, color: Colors.green, fontWeight: FontWeight.bold),
                     ),
                 ],
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () {
+                    dialogTimer?.cancel();
+                    Navigator.pop(context);
+                  },
                   child: const Text("Close"),
                 ),
               ],
@@ -573,7 +527,19 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
           },
         );
       },
-    );
+    ).then((_) {
+      dialogTimer?.cancel();
+    });
+  }
+
+  @override
+  void dispose() {
+    _recorder.closeRecorder();
+    for (var t in heartTimers) {
+      t.cancel();
+    }
+    _player.dispose();
+    super.dispose();
   }
 
   @override
@@ -591,51 +557,37 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
 
               if (_currentWordId != word.id) {
                 _currentWordId = word.id;
-                _cachedImages = []; // Vide les images quand le mot change
+                _cachedImages = [];
               }
               final isSmall = MediaQuery.of(context).size.width < 600;
 
-              final score = state.progressData['score'] ?? 0;
+              final score    = state.progressData['score'] ?? 0;
               final progress = state.progressData['progress'] ?? 0;
 
               return Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   children: [
-                    // ✅ Affichage du score global et progression
                     Text(
                       "Score global : $score | Progression : $progress%",
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.green,
-                      ),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.green),
                     ),
                     const SizedBox(height: 10),
-
-                    // ❤️ Les cœurs
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: List.generate(
                         5,
                         (index) => Icon(
-                          index < hearts
-                              ? Icons.favorite
-                              : Icons.favorite_border,
+                          index < hearts ? Icons.favorite : Icons.favorite_border,
                           color: Colors.redAccent,
                           size: 28,
                         ),
                       ),
                     ),
                     const SizedBox(height: 10),
-
-                    // 📊 Barre de progression
                     Text(
                       '${state.currentIndex + 1} / ${state.words.length}',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 8),
                     LinearProgressIndicator(
@@ -644,61 +596,42 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
                       valueColor: const AlwaysStoppedAnimation(Colors.orange),
                     ),
                     const SizedBox(height: 20),
-
-                    // 🧠 Mot affiché + audio
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
                           word.word,
-                          style: TextStyle(
-                            fontSize: isSmall ? 32 : 42,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: TextStyle(fontSize: isSmall ? 32 : 42, fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(width: 10),
-                        if (word.wordAudio != null &&
-                            word.wordAudio!.isNotEmpty)
+                        if (word.wordAudio != null && word.wordAudio!.isNotEmpty)
                           GestureDetector(
                             onTap: () async {
-                              final player = AudioPlayer();
-                              await player.play(
-                                UrlSource(baseUrl + word.wordAudio!),
-                              );
+                              // AVANT: await _player.play(UrlSource(fixUrl(word.wordAudio!)));
+                              final audioUrl = buildEncodedUrl(word.wordAudio!);
+                              await _player.play(UrlSource(audioUrl));
                             },
-                            child: Image.asset(
-                              'assets/images/volume.png',
-                              width: 60,
-                            ),
+                            child: Image.asset('assets/images/volume.png', width: 60),
                           ),
                       ],
                     ),
-
-                    // 🖼️ Image du mot
                     if (word.images != null && word.images!.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         child: Image.network(
-                          baseUrl + word.images!.first,
+                          fixUrl(word.images!.first),
                           height: isSmall ? 180 : 250,
                           fit: BoxFit.contain,
                         ),
                       ),
-
-                    // 🎙️ Micro
                     GestureDetector(
                       onTapDown: (_) => _startRecording(),
-                      onTapUp: (_) => _stopAndSend(word),
+                      onTapUp:   (_) => _stopAndSend(word),
                       child: Column(
                         children: [
                           Image.asset('assets/images/mic.png', width: 100),
                           const SizedBox(height: 10),
-                          Text(
-                            _isRecording
-                                ? "🎙️ Recording..."
-                                : "Press and speak",
-                            style: const TextStyle(fontSize: 18),
-                          ),
+                          Text(_isRecording ? "🎙️ Recording..." : "Press and speak", style: const TextStyle(fontSize: 18)),
                         ],
                       ),
                     ),
@@ -707,16 +640,13 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
               );
             }
 
-            // 🔁 Fallback pour les anciens états (sans progression)
             if (state is LessonLoaded) {
               final word = state.currentWord;
 
-              // ✅ CORRECTION : pour forcer le changement d’image quand on passe à un nouveau mot
               if (_currentWordId != word.id) {
                 _currentWordId = word.id;
                 _cachedImages = [];
               }
-
               final isSmall = MediaQuery.of(context).size.width < 600;
 
               return Padding(
@@ -728,9 +658,7 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
                       children: List.generate(
                         5,
                         (index) => Icon(
-                          index < hearts
-                              ? Icons.favorite
-                              : Icons.favorite_border,
+                          index < hearts ? Icons.favorite : Icons.favorite_border,
                           color: Colors.redAccent,
                           size: 28,
                         ),
@@ -739,10 +667,7 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
                     const SizedBox(height: 10),
                     Text(
                       '${state.currentIndex + 1} / ${state.totalWords}',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 8),
                     LinearProgressIndicator(
@@ -755,25 +680,18 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          word!.word,
-                          style: TextStyle(
-                            fontSize: isSmall ? 32 : 42,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          word.word,
+                          style: TextStyle(fontSize: isSmall ? 32 : 42, fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(width: 10),
                         if (word.wordAudio?.isNotEmpty == true)
                           GestureDetector(
                             onTap: () async {
-                              final url = fixUrl(word.wordAudio!);
-                              print("🎧 Audio URL: $url");
-                              await _player.play(UrlSource(url));
+                              // AVANT: await _player.play(UrlSource(fixUrl(word.wordAudio!)));
+                              final audioUrl = buildEncodedUrl(word.wordAudio!);
+                              await _player.play(UrlSource(audioUrl));
                             },
-                            child: Image.asset(
-                              'assets/images/volume.png',
-                              width: 80,
-                              height: 80,
-                            ),
+                            child: Image.asset('assets/images/volume.png', width: 80, height: 80),
                           ),
                       ],
                     ),
@@ -782,15 +700,12 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
                       FutureBuilder<List<String>>(
                         future: _filterValidImages(word.images ?? []),
                         builder: (context, snapshot) {
-                          if (snapshot.connectionState ==
-                                  ConnectionState.done &&
+                          if (snapshot.connectionState == ConnectionState.done &&
                               snapshot.hasData &&
                               snapshot.data!.isNotEmpty) {
                             WidgetsBinding.instance.addPostFrameCallback((_) {
                               if (mounted) {
-                                setState(() {
-                                  _cachedImages = snapshot.data!;
-                                });
+                                setState(() { _cachedImages = snapshot.data!; });
                               }
                             });
                           }
@@ -799,21 +714,15 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
                       )
                     else
                       _buildImage(fixUrl(_cachedImages.first), isSmall),
-
                     const SizedBox(height: 30),
                     GestureDetector(
                       onTapDown: (_) => _startRecording(),
-                      onTapUp: (_) => _stopAndSend(word),
+                      onTapUp:   (_) => _stopAndSend(word),
                       child: Column(
                         children: [
                           Image.asset('assets/images/mic.png', width: 100),
                           const SizedBox(height: 10),
-                          Text(
-                            _isRecording
-                                ? "🎙️ Recording..."
-                                : "Press and speak",
-                            style: const TextStyle(fontSize: 18),
-                          ),
+                          Text(_isRecording ? "🎙️ Recording..." : "Press and speak", style: const TextStyle(fontSize: 18)),
                         ],
                       ),
                     ),
@@ -834,7 +743,6 @@ class _LessonPronunciationPageState extends State<LessonPronunciationPage> {
   }
 
   Widget _buildImage(String url, bool isSmall) {
-    print("🖼️ Image URL: $url");
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 20),
       child: Image.network(

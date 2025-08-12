@@ -6,11 +6,10 @@ class WordModel {
   final List<String>? images;
   final String languageCode;
   final String? domainName;
-  final String?
-  domainId; // si tu veux aussi utiliser l’ID du domaine (optionnel)
+  final String? domainId;
 
   int accuracy;
-  int retryCount;
+  int retryCount; // كم مرّة جرّب هذه الكلمة خلال هذه الجلسة
 
   WordModel({
     required this.id,
@@ -20,7 +19,7 @@ class WordModel {
     this.images,
     required this.languageCode,
     this.accuracy = 0,
-    this.retryCount = 1,
+    this.retryCount = 0, // ⬅️ أول ما يبدأ الدرس يكون 0، وأول محاولة ترفعه لـ 1
     this.domainName,
     this.domainId,
   });
@@ -32,7 +31,7 @@ class WordModel {
       phonetic: json['phonetic'] as String?,
       wordAudio: json['wordAudio'] as String?,
       images: List<String>.from(json['images'] ?? []),
-languageCode: (json['languageCode'] as String?) ?? '',
+      languageCode: (json['languageCode'] as String?) ?? '',
       domainName: json['domainName'] as String?,
       domainId:
           json['domain'] is Map
@@ -41,11 +40,11 @@ languageCode: (json['languageCode'] as String?) ?? '',
     );
   }
 
-  /// ✅ Cette fonction est utilisée pour envoyer les résultats vers le backend
+  /// Payload بسيط لو حبّيت تبعث النتائج للباك
   Map<String, dynamic> toResultJson() {
     return {
-      'word': id, // ObjectId requis par Mongoose
-      'text': word, // Le mot prononcé
+      'word': id, // ObjectId
+      'text': word, // لمجرّد المعلومة
       'accuracy': accuracy,
       'retryCount': retryCount,
     };

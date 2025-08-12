@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:my_flutter_app/blocs/parent/parent_bloc.dart';
 import 'package:my_flutter_app/blocs/parent/parent_event.dart';
 import 'package:my_flutter_app/blocs/parent/parent_state.dart';
+import 'package:my_flutter_app/utils.dart';
+import 'package:my_flutter_app/widgets/build_avatar.dart'; // ou le chemin correct
 
 class ParentProfilePage extends StatefulWidget {
   final String parentId;
@@ -93,12 +95,17 @@ class _ParentProfilePageState extends State<ParentProfilePage> {
                       return Card(
                         child: ListTile(
                           leading: CircleAvatar(
-                            backgroundImage:
-                                child.avatar != null
-                                    ? AssetImage(
-                                      "assets/avatars/${child.avatar!}",
-                                    )
+                            radius: 20,
+                            backgroundColor: Colors.grey.shade200,
+                            // si avatar dispo -> charge l'image, sinon null
+                            foregroundImage:
+                                (child.avatar != null &&
+                                        child.avatar!.isNotEmpty)
+                                    ? NetworkImage(
+                                      fixUrl(child.avatar!),
+                                    ) // ou FileImage/AssetImage selon ton cas
                                     : null,
+
                             child:
                                 child.avatar == null
                                     ? const Icon(Icons.person)

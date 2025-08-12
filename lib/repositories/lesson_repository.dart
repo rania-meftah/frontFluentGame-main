@@ -1,177 +1,227 @@
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+
 import '../constants.dart';
 import '../models/word_model.dart';
+import '../models/LessonUnit.dart';
 
 class LessonRepository {
   final _storage = const FlutterSecureStorage();
+
+  // Image par défaut si le backend ne renvoie rien
+  static const String _fallbackLessonImage = 'assets/images/cat_next.png';
+
+  // -- Helpers ---------------------------------------------------------------
+
+  String _resolveImage(dynamic raw) {
+    final String? img = raw as String?;
+    if (img == null || img.isEmpty) return _fallbackLessonImage;
+    // Si le backend renvoie un chemin relatif, on préfixe par baseUrl
+    if (img.startsWith('http') || img.startsWith('data:')) return img;
+    return '$baseUrl$img';
+  }
+
+  Map<String, String> _authHeaders(String token) => {
+    'Authorization': 'Bearer $token',
+    'Content-Type': 'application/json',
+  };
+
+  // -- Contenu du cours ------------------------------------------------------
+
+  Future<Map<String, dynamic>> fetchLessonContent({
+    required String domainId,
+    String? lessonId,
+  }) async {
+    final token = await _storage.read(key: 'child_token');
+    if (token == null) throw Exception("❌ Token enfant manquant");
+
+    final query = lessonId != null ? '?lessonId=$lessonId' : '';
+    final url = Uri.parse(
+      '$baseUrl/api/lessons/domain/$domainId/content$query',
+    );
+
+    final res = await http.get(url, headers: _authHeaders(token));
+    if (res.statusCode != 200) {
+      throw Exception(
+        '❌ Erreur fetchLessonContent: ${res.statusCode} => ${res.body}',
+      );
+    }
+
+    final data = jsonDecode(res.body);
+    final wordsJson = (data['words'] as List?) ?? [];
+    final words = wordsJson.map((e) => WordModel.fromJson(e)).toList();
+
+    return {'lesson': data['lesson'], 'words': words};
+  }
+
+  @Deprecated('Utilise fetchLessonContent() au lieu de lessonNumber')
   Future<List<WordModel>> fetchLessonWords(
     String domainId,
     int lessonNumber, {
     String type = 'word',
   }) async {
+    final map = await fetchLessonContent(domainId: domainId);
+    return (map['words'] as List<WordModel>);
+  }
+
+  // -- Finir un cours --------------------------------------------------------
+
+  Future<Map<String, dynamic>> finishLesson({
+    required String domainId,
+    required String lessonId,
+    required List<WordModel> words,
+  }) async {
     final token = await _storage.read(key: 'child_token');
     if (token == null) throw Exception("❌ Token enfant manquant");
 
-    final url = '$baseUrl/api/lesson/domain/$domainId/$lessonNumber?type=$type';
-    print("📤 Requête GET vers: $url");
+    final results = words.map((w) => w.toResultJson()).toList();
+    final url = Uri.parse('$baseUrl/api/lessons/finish');
 
-    final response = await http.get(
-      Uri.parse(url),
-      headers: {
-        'Authorization': 'Bearer $token',
-        'Content-Type': 'application/json',
-      },
+    final res = await http.post(
+      url,
+      headers: _authHeaders(token),
+      body: jsonEncode({
+        "domain": domainId,
+        "lessonId": lessonId,
+        "wordResults": results,
+        "sentenceResults": [],
+      }),
     );
 
-    print("📥 Status HTTP: ${response.statusCode}");
-
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-
-      if (data['words'] == null || data['words'] is! List) {
-        throw Exception("❌ Mauvais format de réponse");
-      }
-
-      return (data['words'] as List).map((e) => WordModel.fromJson(e)).toList();
-    } else {
-      throw Exception("❌ Leçon introuvable (status ${response.statusCode})");
+    if (res.statusCode != 201) {
+      throw Exception(
+        '❌ Erreur finishLesson: ${res.statusCode} => ${res.body}',
+      );
     }
+    return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
-  Future<Map<String, dynamic>> finishLesson(
-    List<WordModel> words,
-    String domainId,
-    int lessonNumber,
-  ) async {
-    final storage = FlutterSecureStorage();
-    final token = await storage.read(key: 'child_token');
+  // -- Replay (Play Again) ---------------------------------------------------
 
+  Future<void> resetLessonScore({required String lessonId}) async {
+    final token = await _storage.read(key: 'child_token');
     if (token == null) throw Exception("❌ Token enfant manquant");
 
-    print("✅ TOKEN ENFANT ACTUEL: $token");
+    final url = Uri.parse('$baseUrl/api/lessons/reset-score');
+    final res = await http.post(
+      url,
+      headers: _authHeaders(token),
+      body: jsonEncode({"lessonId": lessonId}),
+    );
 
-    // 🔍 Vérification et extraction de l’ID enfant depuis le JWT
-    String? childId;
-
-    try {
-      final parts = token.split('.');
-      final payload = utf8.decode(
-        base64Url.decode(base64Url.normalize(parts[1])),
+    if (res.statusCode != 200) {
+      throw Exception(
+        '❌ Erreur resetLessonScore: ${res.statusCode} => ${res.body}',
       );
-      final payloadMap = json.decode(payload);
-
-      print("🧾 Payload JWT : $payloadMap");
-
-      childId = payloadMap['childId'];
-      if (childId == null) {
-        throw Exception("❌ Token invalide : childId manquant");
-      }
-
-      print("📤 childId extrait : $childId");
-    } catch (e) {
-      print("❌ Erreur décodage JWT: $e");
-      throw Exception("❌ Erreur de décodage du token");
-    }
-
-    // ✅ Formater les résultats
-    final results = words.map((w) => w.toResultJson()).toList();
-
-    final url = Uri.parse('$baseUrl/api/lesson/finish');
-    final headers = {
-      'Authorization': 'Bearer $token',
-      'Content-Type': 'application/json',
-    };
-
-    // ✅ Construire le body (pas besoin d’inclure childId)
-    final Map<String, dynamic> body = {
-      "domain": domainId,
-      "lessonNumber": lessonNumber,
-      "wordResults": results,
-      "sentenceResults": [],
-    };
-
-    print("📤 Envoi POST vers /lesson/finish avec body : ${jsonEncode(body)}");
-
-    final client = http.Client();
-    try {
-      final response = await client.post(
-        url,
-        headers: headers,
-
-        body: jsonEncode(body),
-      );
-
-      print('📥 Status code: ${response.statusCode}');
-      print('📥 Body: ${response.body}');
-
-      if (response.statusCode == 201) {
-        return jsonDecode(response.body);
-      } else {
-        throw Exception('❌ Erreur ${response.statusCode}: ${response.body}');
-      }
-    } finally {
-      client.close();
     }
   }
 
-  Future<void> resetLessonScore(String domainId, int lessonNumber) async {
+  // -- Prochaine leçon (utilisée aussi en fallback roadmap) ------------------
+
+  Future<Map<String, dynamic>> getNextLesson(String domainId) async {
     final token = await _storage.read(key: 'child_token');
+    if (token == null) throw Exception("❌ Token enfant manquant");
 
-    if (token == null) {
-      throw Exception("❌ Token enfant manquant");
-    }
+    final url = Uri.parse('$baseUrl/api/lessons/next?domainId=$domainId');
+    final res = await http.get(url, headers: _authHeaders(token));
 
-    // 🔍 Extraire le childId depuis le token JWT
-    String? childId;
-    try {
-      final parts = token.split('.');
-      if (parts.length != 3) {
-        throw Exception("❌ Format du token JWT invalide");
-      }
-
-      final payload = utf8.decode(
-        base64Url.decode(base64Url.normalize(parts[1])),
-      );
-      final payloadMap = json.decode(payload);
-
-      childId = payloadMap['childId'];
-
-      if (childId == null || childId.toString().isEmpty) {
-        throw Exception("❌ Token invalide : champ childId manquant");
-      }
-    } catch (e) {
-      print("❌ Erreur décodage JWT pour reset : $e");
-      throw Exception("❌ Erreur de décodage du token JWT");
-    }
-
-    final url = Uri.parse('$baseUrl/api/children/reset-lesson-score');
-    final headers = {
-      'Authorization': 'Bearer $token',
-      'Content-Type': 'application/json',
-    };
-
-    final body = jsonEncode({
-      "domain": domainId,
-      "lessonNumber": lessonNumber,
-      "childId": childId,
-    });
-
-    print("📤 Envoi POST /reset-score : $body");
-
-    final response = await http.post(url, headers: headers, body: body);
-
-    print('📥 Status code (reset): ${response.statusCode}');
-    print('📥 Body (reset): ${response.body}');
-
-    if (response.statusCode != 200) {
+    if (res.statusCode != 200) {
       throw Exception(
-        '❌ Erreur lors du reset (${response.statusCode}): ${response.body}',
+        '❌ Erreur getNextLesson: ${res.statusCode} => ${res.body}',
       );
     }
+    return jsonDecode(res.body) as Map<String, dynamic>; // { next: {...} }
+  }
 
-    print("✅ Réinitialisation du score réussie !");
+  // -- Roadmap (style Duolingo) ---------------------------------------------
+
+  Future<Map<String, dynamic>> getLessonsRoadmap(String domainId) async {
+    final token = await _storage.read(key: 'child_token');
+    if (token == null) throw Exception("❌ Token enfant manquant");
+
+    final uri = Uri.parse('$baseUrl/api/lessons/roadmap?domainId=$domainId');
+    final res = await http.get(uri, headers: _authHeaders(token));
+
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final lessons =
+          (data['lessons'] as List? ?? []).map((e) {
+              final order = (e['order'] as num?)?.toInt() ?? 0;
+              return {
+                "id": (e['id'] ?? e['_id']).toString(),
+                "order": order,
+                "title": (e['title'] as String?) ?? 'Lesson $order',
+                "image": _resolveImage(e['image']),
+                "isCompleted": e['isCompleted'] == true,
+                "isUnlocked": e['isUnlocked'] == true,
+              };
+            }).toList()
+            ..sort((a, b) => (a['order'] as int).compareTo(b['order'] as int));
+
+      return {"lessons": lessons};
+    }
+
+    // Fallback si l’endpoint n’existe pas encore
+    if (res.statusCode == 404 || res.statusCode == 501) {
+      final next = await getNextLesson(domainId);
+      final nx = next['next'];
+      if (nx == null || nx['exists'] != true) {
+        throw Exception("Aucune leçon disponible pour ce domaine.");
+      }
+      final nextId = nx['id'] as String;
+      return {
+        "lessons": [
+          {
+            "id": nextId,
+            "order": 1,
+            "title": "Lesson 1",
+            "image": _fallbackLessonImage,
+            "isCompleted": false,
+            "isUnlocked": true,
+          },
+        ],
+      };
+    }
+
+    throw Exception('❌ Erreur roadmap: ${res.statusCode} => ${res.body}');
+  }
+
+  // Convertir roadmap -> objets UI
+  Future<List<LessonUnit>> getLessonsByDomain(String domainId) async {
+    final map = await getLessonsRoadmap(domainId);
+    final list = (map['lessons'] as List);
+
+    final units =
+        list.map((e) {
+            final order = (e['order'] as num?)?.toInt() ?? 0;
+            return LessonUnit(
+              id: (e['id'] ?? e['_id']).toString(), // String (ObjectId)
+              title: (e['title'] as String?) ?? 'Lesson $order',
+              image: _resolveImage(e['image']),
+              isUnlocked: e['isUnlocked'] == true,
+              isCompleted: e['isCompleted'] == true,
+              order: order,
+            );
+          }).toList()
+          ..sort((a, b) => a.order.compareTo(b.order));
+
+    return units;
+  }
+
+  // -- Progress enfant (inchangé) -------------------------------------------
+
+  Future<Map<String, dynamic>> getChildProgress() async {
+    final token = await _storage.read(key: 'child_token');
+    if (token == null) throw Exception("❌ Token enfant manquant");
+
+    final url = Uri.parse('$baseUrl/api/children/progress');
+    final res = await http.get(url, headers: _authHeaders(token));
+
+    if (res.statusCode != 200) {
+      throw Exception("Erreur chargement progression : ${res.body}");
+    }
+    return jsonDecode(res.body);
   }
 
   Future<void> updateChildProgress({
@@ -182,46 +232,18 @@ class LessonRepository {
   }) async {
     final token = await _storage.read(key: 'child_token');
 
-    final headers = {
-      'Authorization': 'Bearer $token',
-      'Content-Type': 'application/json',
-    };
+    final res = await http.put(
+      Uri.parse('$baseUrl/api/children/$childId/progress'),
+      headers: _authHeaders(token ?? ''),
+      body: jsonEncode({
+        if (score != null) "score": score,
+        if (progress != null) "progress": progress,
+        if (currentLevel != null) "currentLevel": currentLevel,
+      }),
+    );
 
-    final url = Uri.parse('$baseUrl/api/children/$childId/progress');
-
-    final body = jsonEncode({
-      if (score != null) "score": score,
-      if (progress != null) "progress": progress,
-      if (currentLevel != null) "currentLevel": currentLevel,
-    });
-
-    final response = await http.put(url, headers: headers, body: body);
-
-    if (response.statusCode != 200) {
-      throw Exception("Erreur mise à jour progression : ${response.body}");
-    }
-
-    print("✅ Progression mise à jour avec succès !");
-  }
-
-  Future<Map<String, dynamic>> getChildProgress() async {
-    final token = await _storage.read(key: 'child_token');
-
-    final headers = {
-      'Authorization': 'Bearer $token',
-      'Content-Type': 'application/json',
-    };
-
-    final url = Uri.parse('$baseUrl/api/children/progress'); // 🔍 GET route
-
-    final response = await http.get(url, headers: headers);
-
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      print("✅ Progression récupérée : $data");
-      return data;
-    } else {
-      throw Exception("Erreur chargement progression : ${response.body}");
+    if (res.statusCode != 200) {
+      throw Exception("Erreur mise à jour progression : ${res.body}");
     }
   }
 
@@ -233,38 +255,24 @@ class LessonRepository {
     required int newScore,
   }) async {
     final token = await _storage.read(key: 'child_token');
+    if (token == null) throw Exception("❌ Token enfant manquant");
 
-    if (token == null) {
-      throw Exception("❌ Token enfant manquant");
-    }
-
-    final url = Uri.parse(
-      '$baseUrl/api/parents/$parentId/children/$childId/lesson-score',
+    final res = await http.put(
+      Uri.parse(
+        '$baseUrl/api/parents/$parentId/children/$childId/lesson-score',
+      ),
+      headers: _authHeaders(token),
+      body: jsonEncode({
+        "languageId": languageId,
+        "lessonId": lessonId,
+        "newScore": newScore,
+      }),
     );
 
-    final headers = {
-      'Authorization': 'Bearer $token',
-      'Content-Type': 'application/json',
-    };
-
-    final body = jsonEncode({
-      "languageId": languageId,
-      "lessonId": lessonId,
-      "newScore": newScore,
-    });
-
-    print("📤 PUT /lesson-score => $body");
-
-    final response = await http.put(url, headers: headers, body: body);
-
-    print("📥 Response (${response.statusCode}): ${response.body}");
-
-    if (response.statusCode != 200) {
+    if (res.statusCode != 200) {
       throw Exception(
-        '❌ Erreur update score leçon (${response.statusCode}): ${response.body}',
+        '❌ Erreur update score leçon (${res.statusCode}): ${res.body}',
       );
     }
-
-    print("✅ Score leçon mis à jour avec succès !");
   }
 }

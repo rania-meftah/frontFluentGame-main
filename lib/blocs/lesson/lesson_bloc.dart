@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../repositories/lesson_repository.dart';
+import '../../models/word_model.dart';
 import 'lesson_event.dart';
 import 'lesson_state.dart';
 
@@ -7,7 +8,7 @@ class LessonBloc extends Bloc<LessonEvent, LessonState> {
   final LessonRepository repository;
 
   LessonBloc(this.repository) : super(LessonInitial()) {
-    on<LoadLessonWords>(_onLoad);
+    on<LoadLessonContent>(_onLoadContent);
     on<NextLessonWord>(_onNext);
     on<RepeatPreviousWord>(_onRepeat);
     on<RepeatSpecificWord>(_onRepeatSpecific);
@@ -16,50 +17,70 @@ class LessonBloc extends Bloc<LessonEvent, LessonState> {
     on<ResetScoreAndReloadLesson>(_onResetAndReload);
   }
 
-  Future<void> _onLoad(LoadLessonWords event, Emitter<LessonState> emit) async {
+  /// Nouveau chargement (par lessonId si fourni, sinon "next")
+  Future<void> _onLoadContent(
+    LoadLessonContent event,
+    Emitter<LessonState> emit,
+  ) async {
     emit(LessonLoading());
     try {
-      final words = await repository.fetchLessonWords(
-        event.domainId,
-        event.lessonNumber,
+      final map = await repository.fetchLessonContent(
+        domainId: event.domainId,
+        lessonId: event.lessonId,
       );
-      emit(
-        LessonLoaded(words, 0),
-      ); // ✅ totalWords sera calculé automatiquement dans le state
+      final words = map['words'] as List<WordModel>;
+      final lesson = map['lesson'] as Map<String, dynamic>;
+      final lessonId = (lesson['id'] as String?) ?? '';
+
+      emit(LessonLoaded(words, 0, lessonId: lessonId));
     } catch (e) {
       emit(LessonError("Erreur chargement : $e"));
     }
   }
 
+  /// Mot suivant — يدعم LessonLoaded و LessonLoadedExtended
   void _onNext(NextLessonWord event, Emitter<LessonState> emit) {
-    if (state is LessonLoaded) {
-      final loaded = state as LessonLoaded;
-      if (!loaded.isLast) {
-        emit(LessonLoaded(loaded.words, loaded.currentIndex + 1));
+    final s = state;
+    if (s is LessonLoaded) {
+      if (!s.isLast) {
+        emit(s.copyWith(currentIndex: s.currentIndex + 1));
+      } else {
+        emit(LessonFinished());
+      }
+    } else if (s is LessonLoadedExtended) {
+      if (!s.isLast) {
+        emit(s.copyWith(currentIndex: s.currentIndex + 1));
       } else {
         emit(LessonFinished());
       }
     }
   }
 
+  /// Mot précédent — يدعم الحالتين
   void _onRepeat(RepeatPreviousWord event, Emitter<LessonState> emit) {
-    if (state is LessonLoaded) {
-      final loaded = state as LessonLoaded;
-      final prevIndex = (loaded.currentIndex > 0) ? loaded.currentIndex - 1 : 0;
-      emit(LessonLoaded(loaded.words, prevIndex));
+    final s = state;
+    if (s is LessonLoaded) {
+      final prevIndex = (s.currentIndex > 0) ? s.currentIndex - 1 : 0;
+      emit(s.copyWith(currentIndex: prevIndex));
+    } else if (s is LessonLoadedExtended) {
+      final prevIndex = (s.currentIndex > 0) ? s.currentIndex - 1 : 0;
+      emit(s.copyWith(currentIndex: prevIndex));
     }
   }
 
+  /// Répéter un mot précis — يدعم الحالتين
   void _onRepeatSpecific(RepeatSpecificWord event, Emitter<LessonState> emit) {
-    if (state is LessonLoaded) {
-      final loaded = state as LessonLoaded;
-      final index = loaded.words.indexWhere((w) => w.id == event.word.id);
-      emit(
-        LessonLoaded(loaded.words, index != -1 ? index : loaded.currentIndex),
-      );
+    final s = state;
+    if (s is LessonLoaded) {
+      final idx = s.words.indexWhere((w) => w.id == event.word.id);
+      emit(s.copyWith(currentIndex: idx != -1 ? idx : s.currentIndex));
+    } else if (s is LessonLoadedExtended) {
+      final idx = s.words.indexWhere((w) => w.id == event.word.id);
+      emit(s.copyWith(currentIndex: idx != -1 ? idx : s.currentIndex));
     }
   }
 
+  /// Terminer la leçon
   Future<void> _onFinish(
     FinishLessonEvent event,
     Emitter<LessonState> emit,
@@ -67,40 +88,58 @@ class LessonBloc extends Bloc<LessonEvent, LessonState> {
     emit(LessonLoading());
     try {
       final result = await repository.finishLesson(
-        event.wordResults,
-        event.domainId,
-        event.lessonNumber,
+        domainId: event.domainId,
+        lessonId: event.lessonId,
+        words: event.words,
       );
-      emit(LessonResultState(result['score'], result['feedback']));
+      emit(
+        LessonResultState(
+          result['score'] as int? ?? 0,
+          result['feedback'] as String? ?? '',
+          next: result['next'] as Map<String, dynamic>?,
+        ),
+      );
     } catch (e) {
       emit(LessonError("Erreur soumission : $e"));
     }
   }
 
+  /// Reset du score
   Future<void> _onResetScore(
     ResetLessonScore event,
     Emitter<LessonState> emit,
   ) async {
     try {
-      await repository.resetLessonScore(event.domainId, event.lessonNumber);
+      await repository.resetLessonScore(lessonId: event.lessonId);
     } catch (e) {
       emit(LessonError("Erreur réinitialisation score : $e"));
     }
   }
 
+  /// Reset + reload (Play Again)
   Future<void> _onResetAndReload(
     ResetScoreAndReloadLesson event,
     Emitter<LessonState> emit,
   ) async {
     emit(LessonLoading());
     try {
-      await repository.resetLessonScore(event.domainId, event.lessonNumber);
-      final words = await repository.fetchLessonWords(
-        event.domainId,
-        event.lessonNumber,
+      // 1) Reset
+      await repository.resetLessonScore(lessonId: event.lessonId);
+
+      // 2) Reload
+      final map = await repository.fetchLessonContent(
+        domainId: event.domainId,
+        lessonId: event.lessonId,
       );
+      final words = map['words'] as List<WordModel>;
+      final lesson = map['lesson'] as Map<String, dynamic>;
+      final lessonId = (lesson['id'] as String?) ?? '';
+
+      // 3) Progress global (اختياري)
       final progressData = await repository.getChildProgress();
-      emit(LessonLoadedExtended(words, 0, progressData));
+
+      // 4) Retour
+      emit(LessonLoadedExtended(words, 0, progressData, lessonId: lessonId));
     } catch (e) {
       emit(LessonError("Erreur lors du reset : $e"));
     }

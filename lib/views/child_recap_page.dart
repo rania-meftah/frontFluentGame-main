@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:my_flutter_app/models/TestRecap.dart';
 import 'package:my_flutter_app/models/child_model.dart';
-import 'package:my_flutter_app/models/ChildRecapModel.model.dart';
+import 'package:my_flutter_app/utils.dart';
 import 'package:my_flutter_app/views/LessonsOverviewPage.dart';
 import 'package:my_flutter_app/views/TestDetailsPage.dart';
 import 'package:my_flutter_app/repositories/test_repository.dart'; // ✅ ajouté
@@ -85,12 +85,16 @@ class _ChildRecapPageState extends State<ChildRecapPage> {
                           children: [
                             CircleAvatar(
                               radius: 40,
-                              backgroundImage:
-                                  widget.child.avatar != null
-                                      ? AssetImage(
-                                        "assets/avatars/${widget.child.avatar!}",
-                                      )
+                              backgroundColor: Colors.grey.shade200,
+                              // si avatar dispo -> charge l'image, sinon null
+                              foregroundImage:
+                                  (widget.child.avatar != null &&
+                                          widget.child.avatar!.isNotEmpty)
+                                      ? NetworkImage(
+                                        fixUrl(widget.child.avatar!),
+                                      ) // ou FileImage/AssetImage selon ton cas
                                       : null,
+
                               child:
                                   widget.child.avatar == null
                                       ? const Icon(Icons.person, size: 36)

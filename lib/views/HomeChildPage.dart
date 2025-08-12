@@ -4,14 +4,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:my_flutter_app/blocs/domaine/domaine_bloc.dart';
 import 'package:my_flutter_app/blocs/lesson/lesson_bloc.dart';
-import 'package:my_flutter_app/blocs/lesson/lesson_event.dart';
 import 'package:my_flutter_app/constants.dart';
 import 'package:my_flutter_app/repositories/DomaineRepository.dart';
 import 'package:my_flutter_app/repositories/lesson_repository.dart';
 import 'package:my_flutter_app/repositories/children_repository.dart';
 import 'package:my_flutter_app/views/LessonPronunciationPage.dart';
 import 'package:my_flutter_app/views/ReadyPage.dart';
-import 'package:my_flutter_app/widgets/build_avatar.dart'; // ou le chemin correct
+import 'package:my_flutter_app/widgets/build_avatar.dart';
 
 class HomeChildPage extends StatefulWidget {
   const HomeChildPage({super.key});
@@ -68,20 +67,12 @@ class _HomeChildPageState extends State<HomeChildPage> {
         domainId.contains('pronon') ? 'pronunciation' : 'paragraph';
 
     try {
-      // ✅ Envoie la sélection
       await _childrenRepo.selectDomainForChild(domainId, languageId);
 
-      // ✅ Recharge à jour le profil (pour level & currentDomain à jour)
       final updatedChild = await _childrenRepo.fetchActiveChildProfile();
-
       final updatedLevel = updatedChild['level'] ?? 'Easy';
-
-      print("📌 Niveau actuel après sélection : $updatedLevel");
-
-      // 🧠 MAJ le niveau dans le local storage si tu veux
       await storage.write(key: 'child_level', value: updatedLevel);
 
-      // ✅ Navigue vers la bonne page
       if (alreadyVisited) {
         Navigator.push(
           context,
@@ -91,7 +82,7 @@ class _HomeChildPageState extends State<HomeChildPage> {
                   create: (_) => LessonBloc(LessonRepository()),
                   child: LessonPronunciationPage(
                     domainId: domainId,
-                    lessonNumber: 1,
+                    lessonId: null, // backend يجيب “التالي”
                     level: updatedLevel,
                   ),
                 ),
@@ -109,9 +100,14 @@ class _HomeChildPageState extends State<HomeChildPage> {
                 ),
           ),
         );
+        await storage.write(key: safeKey, value: 'true');
       }
     } catch (e) {
-      print("❌ Erreur lors de la sélection du domaine : $e");
+      debugPrint("❌ Erreur lors de la sélection du domaine : $e");
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text("Une erreur est survenue.")));
     }
   }
 
@@ -134,7 +130,7 @@ class _HomeChildPageState extends State<HomeChildPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 👧 HEADER
+                    // Header
                     Row(
                       children: [
                         buildAvatar(avatarImage ?? '', size: 56),
@@ -174,7 +170,6 @@ class _HomeChildPageState extends State<HomeChildPage> {
                         ),
                       ],
                     ),
-
                     const SizedBox(height: 28),
                     const Text(
                       "What exactly do you want to learn?",
@@ -184,7 +179,6 @@ class _HomeChildPageState extends State<HomeChildPage> {
                       ),
                     ),
                     const SizedBox(height: 20),
-
                     Expanded(
                       child: GridView.count(
                         crossAxisCount: 2,
@@ -219,16 +213,11 @@ class _HomeChildPageState extends State<HomeChildPage> {
                                         Image.network(
                                           baseUrl + domaine.image,
                                           height: 80,
-                                          errorBuilder: (
-                                            context,
-                                            error,
-                                            stackTrace,
-                                          ) {
-                                            return const Icon(
-                                              Icons.broken_image,
-                                              size: 50,
-                                            );
-                                          },
+                                          errorBuilder:
+                                              (_, __, ___) => const Icon(
+                                                Icons.broken_image,
+                                                size: 50,
+                                              ),
                                         ),
                                       const SizedBox(height: 12),
                                       Text(

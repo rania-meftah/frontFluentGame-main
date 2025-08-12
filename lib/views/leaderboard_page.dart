@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:my_flutter_app/blocs/leaderboard/leaderboard_bloc.dart';
 import 'package:my_flutter_app/blocs/leaderboard/leaderboard_event.dart';
 import 'package:my_flutter_app/blocs/leaderboard/leaderboard_state.dart';
+import 'package:my_flutter_app/constants.dart'; // 🔹 pour baseUrl
+import 'package:my_flutter_app/widgets/build_avatar.dart'; // 🔹 pour harmoniser avec Home
 import '../services/leaderboard_service.dart';
 
 class LeaderboardPage extends StatefulWidget {
@@ -77,7 +79,6 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                     final podium = top8.take(3).toList();
                     final rest = top8.skip(3).toList();
 
-                    // 🔢 max score pour calcul dynamique
                     double maxScore = podium
                         .map((e) => e.score)
                         .fold(
@@ -112,10 +113,10 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                           final index = entry.key;
                           final child = entry.value;
                           return ListTile(
-                            leading: CircleAvatar(
-                              backgroundImage: getAvatarImage(child.avatar),
-                              radius: 25,
-                            ),
+                            leading: buildAvatar(
+                              child.avatar ?? '',
+                              size: 50,
+                            ), // 🔹 même fonction que Home
                             title: Text('${index + 4}. ${child.name}'),
                             trailing: Container(
                               padding: const EdgeInsets.symmetric(
@@ -131,17 +132,6 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                           );
                         }).toList(),
                         const Spacer(),
-                        Padding(
-                          padding: const EdgeInsets.all(12.0),
-                          child: ElevatedButton(
-                            onPressed: () {},
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.orange,
-                              minimumSize: const Size(double.infinity, 50),
-                            ),
-                            child: const Text("Next"),
-                          ),
-                        ),
                       ],
                     );
                   } else if (state is LeaderboardError) {
@@ -171,10 +161,10 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Column(
         children: [
-          CircleAvatar(
-            radius: 30,
-            backgroundImage: getAvatarImage(child.avatar),
-          ),
+          buildAvatar(
+            child.avatar ?? '',
+            size: 60,
+          ), // 🔹 même fonction que Home
           const SizedBox(height: 6),
           Text(child.name, style: const TextStyle(fontWeight: FontWeight.bold)),
           Container(
@@ -197,15 +187,5 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
         ],
       ),
     );
-  }
-
-  ImageProvider getAvatarImage(String? avatar) {
-    if (avatar == null || avatar.isEmpty) {
-      return const AssetImage('assets/avatars/default_avatar.png');
-    } else if (avatar.startsWith('http')) {
-      return NetworkImage(avatar);
-    } else {
-      return AssetImage('assets/avatars/$avatar');
-    }
   }
 }

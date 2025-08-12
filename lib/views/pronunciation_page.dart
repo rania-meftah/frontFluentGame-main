@@ -293,6 +293,4 @@ class _PronunciationPageState extends State<PronunciationPage> {
       ),
     );
   }
-
-
 }

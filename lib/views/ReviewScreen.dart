@@ -7,7 +7,7 @@ import 'package:my_flutter_app/models/AnswerReview.model.dart';
 import 'package:my_flutter_app/repositories/review_repository.dart';
 
 class ReviewScreen extends StatelessWidget {
-  final String lessonId; // ✅ Nouveau champ
+  final String lessonId;
 
   const ReviewScreen({super.key, required this.lessonId});
 
@@ -27,89 +27,94 @@ class ReviewScreen extends StatelessWidget {
     return BlocProvider(
       create:
           (_) =>
-              ReviewBloc(repository)
-                ..add(FetchReviewEvent(lessonId: lessonId)), // ✅ Corrigé ici
-      child: DefaultTabController(
-        length: 2,
-        child: Scaffold(
-          appBar: AppBar(
-            title: const Text('Lesson Review'),
-            backgroundColor: Colors.white,
-            foregroundColor: Colors.black,
-            elevation: 0,
-            bottom: const TabBar(
-              labelColor: Colors.cyan,
-              unselectedLabelColor: Colors.grey,
-              indicatorColor: Colors.cyan,
-              tabs: [
-                Tab(text: '🌟 Perfect on First Try'),
-                Tab(text: '🔁 Repeated Attempts'),
-              ],
-            ),
-          ),
-          body: Column(
-            children: [
-              const SizedBox(height: 12),
-              Image.asset('assets/images/review.png', height: 100),
-              const SizedBox(height: 12),
-              Expanded(
-                child: BlocBuilder<ReviewBloc, ReviewState>(
-                  builder: (context, state) {
-                    if (state is ReviewLoading) {
-                      return const Center(child: CircularProgressIndicator());
-                    } else if (state is ReviewError) {
-                      return Center(child: Text("Error: ${state.message}"));
-                    } else if (state is ReviewLoaded) {
-                      final corrects =
-                          state.reviews
-                              .where((r) => r.retryCount == 1)
-                              .toList();
-                      final incorrects =
-                          state.reviews.where((r) => r.retryCount > 1).toList();
-
-                      return TabBarView(
-                        children: [
-                          _buildReviewList(corrects, true),
-                          _buildReviewList(incorrects, false),
-                        ],
-                      );
-                    } else {
-                      return const SizedBox();
-                    }
-                  },
-                ),
+              ReviewBloc(repository)..add(FetchReviewEvent(lessonId: lessonId)),
+      child: BlocBuilder<ReviewBloc, ReviewState>(
+        builder: (context, state) {
+          if (state is ReviewLoading) {
+            return Scaffold(
+              appBar: AppBar(
+                title: const Text('Lesson Review'),
+                backgroundColor: Colors.white,
+                foregroundColor: Colors.black,
+                elevation: 0,
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.cyan,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text(
-                      "Continue",
-                      style: TextStyle(color: Colors.white),
-                    ),
+              body: const Center(child: CircularProgressIndicator()),
+            );
+          }
+
+          if (state is ReviewError) {
+            return Scaffold(
+              appBar: AppBar(
+                title: const Text('Lesson Review'),
+                backgroundColor: Colors.white,
+                foregroundColor: Colors.black,
+                elevation: 0,
+              ),
+              body: Center(child: Text("Error: ${state.message}")),
+            );
+          }
+
+          if (state is ReviewLoaded) {
+            final corrects =
+                state.reviews.where((r) => r.retryCount == 1).toList();
+            final retried =
+                state.reviews.where((r) => r.retryCount > 1).toList();
+
+            // نكوّن التابات ديناميكياً
+            final tabs = <Tab>[const Tab(text: '🌟 Perfect on First Try')];
+            final views = <Widget>[_buildReviewList(corrects, true)];
+
+            // لو فما محاولات معادة فقط نضيف التاب الثانية
+            if (retried.isNotEmpty) {
+              tabs.add(const Tab(text: '🔁 Repeated Attempts'));
+              views.add(_buildReviewList(retried, false));
+            }
+
+            return DefaultTabController(
+              length: tabs.length,
+              child: Scaffold(
+                appBar: AppBar(
+                  title: const Text('Lesson Review'),
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.black,
+                  elevation: 0,
+                  bottom: TabBar(
+                    labelColor: Colors.cyan,
+                    unselectedLabelColor: Colors.grey,
+                    indicatorColor: Colors.cyan,
+                    tabs: tabs,
                   ),
                 ),
+                body: Column(
+                  children: [
+                    const SizedBox(height: 12),
+                    Image.asset('assets/images/review.png', height: 100),
+                    const SizedBox(height: 12),
+                    Expanded(child: TabBarView(children: views)),
+                  ],
+                ),
               ),
-              const SizedBox(height: 16),
-            ],
-          ),
-        ),
+            );
+          }
+
+          return const SizedBox.shrink();
+        },
       ),
     );
   }
 
   Widget _buildReviewList(List<AnswerReview> reviews, bool isCorrectList) {
     if (reviews.isEmpty) {
-      return const Center(child: Text("No words found."));
+      // رسائل ألطف بدل "No words found"
+      return Center(
+        child: Text(
+          isCorrectList
+              ? "No perfect-first-try words yet — keep practicing 💪"
+              : "Everything was perfect — no retries needed 👏",
+          style: const TextStyle(fontSize: 16),
+          textAlign: TextAlign.center,
+        ),
+      );
     }
 
     return ListView.builder(
@@ -160,7 +165,6 @@ class ReviewScreen extends StatelessWidget {
                   ),
               ],
             ),
-          
           ),
         );
       },
